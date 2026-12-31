@@ -86,4 +86,10 @@ test/crash/            crash tests against the real binary
 
 ## Shutdown
 
-On `SIGTERM` the server stops accepting connections, finishes running commands, flushes the log to disk and exits.
+On `SIGTERM` or `Ctrl+C` the server stops accepting connections, finishes running commands and sends their replies, flushes the log to disk and exits. Pipelined commands that have not started are dropped without a reply. Clients that are still busy after 10 seconds are disconnected. A second signal ends the process at once.
+
+## Slow and stuck clients
+
+- **Replies are sent before every wait for input.** Pipelined commands share one write, and a client never waits for a reply while the server waits for the rest of its next command.
+- **A client that doesn't read its replies slows only itself.** The server stops reading its commands, and disconnects it after 30 seconds without progress.
+- **The idle timeout covers a whole command,** so sending one byte at a time does not keep a connection alive.

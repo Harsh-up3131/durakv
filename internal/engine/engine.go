@@ -131,3 +131,11 @@ func parseInt(s string) (int64, error) {
 	}
 	return n, nil
 }
+
+// Len returns the number of keys.
+func (e *Engine) Len() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return len(e.data)
+}

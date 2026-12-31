@@ -195,3 +195,14 @@ func TestIncrErrorsLeaveValueUnchanged(t *testing.T) {
 		})
 	}
 }
+
+func TestLen(t *testing.T) {
+	e := New()
+	e.Set("a", "1", Always)
+	e.Set("a", "2", Always)
+	e.Set("b", "1", Always)
+	e.Del("b", "missing")
+	if got := e.Len(); got != 1 {
+		t.Errorf("Len = %d, want 1", got)
+	}
+}

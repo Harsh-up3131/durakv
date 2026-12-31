@@ -6,7 +6,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 |---|---|---|
 | 0 | Documentation and decisions | Done |
 | 1 | Engine in memory | Done |
-| 2 | Network server | In progress |
+| 2 | Network server | Done |
 | 3 | Persistence and recovery | Not started |
 | 4 | Expiry and eviction | Not started |
 | 5 | Compaction | Not started |
@@ -31,11 +31,11 @@ Each phase ends with something that works. A phase is complete only when its **D
 **You learn:** maps, goroutines, mutexes, race conditions.
 
 ## Phase 2: Network server
-- [ ] 2.1 TCP server that echoes bytes
+- [x] 2.1 TCP server that echoes bytes
 - [x] 2.2 RESP parser and writer, with fuzz tests
-- [ ] 2.3 Connect parsed commands to the engine
-- [ ] 2.4 Pipelining, size limits, timeouts and maximum clients
-- [ ] 2.5 Graceful shutdown
+- [x] 2.3 Connect parsed commands to the engine
+- [x] 2.4 Pipelining, size limits, timeouts and maximum clients
+- [x] 2.5 Graceful shutdown
 
 **Done when** `redis-cli` can run every command built so far.
 **You learn:** TCP streams, protocol design, buffering.
