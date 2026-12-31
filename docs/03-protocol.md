@@ -55,10 +55,18 @@ Details to preserve:
 | Key size | 64 KiB |
 | Value size | 1 MiB |
 | Arguments per command | 1,024 |
+| All arguments of one command together | 2 MiB |
 | Idle connection timeout | 5 minutes |
 
-Lengths are checked **before** memory is allocated, so a client can't claim a huge value and exhaust the server.
+Lengths are checked **before** memory is allocated, so a client can't claim a huge value and exhaust the server. Memory for a large argument is then allocated as its bytes arrive. The total limit exists because 1,024 arguments of 1 MiB each would otherwise allow a 1 GiB command.
 
 ## Errors
 
-A wrong command or argument returns an error and keeps the connection open. Malformed RESP returns an error and closes it, because the server can no longer tell where the next command starts.
+A wrong command or argument returns an error and keeps the connection open. Malformed RESP returns an error and closes it, because the server can no longer tell where the next command starts. Going over a limit on value size, argument count or total size also closes it, since the rest of the command is never read. A key that is too long is an ordinary error.
+
+## Differences from Redis
+
+- **Inline commands** (plain text such as `PING` typed into `telnet`) are not supported. Every command must be an array.
+- The two bytes after each argument must be `\r\n`. Redis skips them without checking.
+
+Like Redis, empty arrays are ignored, and lengths such as `+1` or `01` are errors.
