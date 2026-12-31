@@ -5,7 +5,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | Phase | Result | Status |
 |---|---|---|
 | 0 | Documentation and decisions | Done |
-| 1 | Engine in memory | Not started |
+| 1 | Engine in memory | In progress |
 | 2 | Network server | Not started |
 | 3 | Persistence and recovery | Not started |
 | 4 | Expiry and eviction | Not started |
@@ -22,7 +22,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 **Done when** every decision is marked Accepted.
 
 ## Phase 1: Engine in memory
-- [ ] 1.1 Install Go, create the module and set up CI
+- [x] 1.1 Install Go, create the module and set up CI
 - [ ] 1.2 `SET`, `GET`, `DEL`, `EXISTS` on a map
 - [ ] 1.3 `INCR` and the `NX`/`XX` options
 - [ ] 1.4 Add the lock and test with many goroutines
