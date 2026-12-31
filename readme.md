@@ -1,0 +1,44 @@
+# DuraKV
+
+An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
+
+> **Status: design stage.** The documentation is written; no code exists yet. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+
+## Planned features
+
+- Works with `redis-cli` (a subset of the RESP2 protocol)
+- `GET`, `SET`, `DEL`, `INCR`, expiry and more ([full list](docs/03-protocol.md))
+- Append-only log with checksums and crash recovery
+- Configurable durability: flush to disk on every write, every second, or when the OS decides
+- LRU eviction under a memory limit
+- Log compaction while the server keeps running
+- A web demo with a terminal, live stats and a "crash server" button
+
+## How it works
+
+```
+redis-cli ──TCP──► connection handler ──► command parser ──► engine
+                                                              │
+                                              1. append to log on disk
+                                              2. update in-memory map
+                                              3. reply to client
+```
+
+Reads come from memory. After a restart, DuraKV replays the log to rebuild the map. See [architecture](docs/02-architecture.md).
+
+## Documentation
+
+| Document | What it answers |
+|---|---|
+| [1. Vision and scope](docs/01-vision-and-scope.md) | Why does this exist, and what is left out? |
+| [2. Architecture](docs/02-architecture.md) | What are the parts, and how does a request flow through them? |
+| [3. Protocol and commands](docs/03-protocol.md) | What can a client send, and what comes back? |
+| [4. Storage and recovery](docs/04-storage.md) | How does data survive a crash? |
+| [5. Testing and benchmarks](docs/05-testing.md) | How do we know it works, and how fast is it? |
+| [6. Demo and deployment](docs/06-deployment.md) | How does it run in public, for free, safely? |
+| [7. Roadmap](docs/07-roadmap.md) | What gets built, in what order? |
+| [Decision log](docs/decisions.md) | Why was each technical choice made? |
+
+## Limitations
+
+DuraKV is a learning project, not a replacement for Redis. It runs on a single machine, all data must fit in memory, and it has no authentication, so its port must never be exposed to the internet.

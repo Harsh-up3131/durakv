@@ -1,0 +1,69 @@
+# Decision log
+
+Each entry records what was chosen, what was rejected and what it costs. If a decision changes, add a new entry and mark the old one as replaced, so the history stays visible.
+
+**Status:** D1 to D10 were reviewed and accepted on 1 January 2027 (step 0.2).
+
+| # | Decision | Status |
+|---|---|---|
+| D1 | Go | Accepted |
+| D2 | In-memory data with a log on disk | Accepted |
+| D3 | Redis protocol (RESP2) | Accepted |
+| D4 | One mutex around the engine | Accepted |
+| D5 | Custom binary log with checksums | Accepted |
+| D6 | `everysec` as the default durability | Accepted |
+| D7 | Exact LRU | Accepted |
+| D8 | Compaction in the background | Accepted |
+| D9 | Separate gateway for the web demo | Accepted |
+| D10 | One free VM for everything | Accepted |
+
+## D1: Go
+- **Rejected:** Rust and C++ (more control, but a longer learning curve); Node.js and Python (quicker to start, but less control over memory and parallel work).
+- **Why:** strong standard library for networking, simple concurrency, a built-in race detector and fuzzing, and a single binary to deploy.
+- **Cost:** garbage collection can cause small latency spikes and uses extra memory.
+
+## D2: In-memory data with a log on disk
+- **Rejected:** an LSM tree as in RocksDB. It supports data larger than memory, but needs sorted files, indexes and multi-level compaction.
+- **Why:** it teaches durability, recovery and concurrency with fewer parts.
+- **Cost:** all data must fit in memory, and startup replays the log.
+
+## D3: Redis protocol (RESP2)
+- **Rejected:** a custom text protocol (needs its own client and tools); HTTP (more overhead per command).
+- **Why:** `redis-cli`, `redis-benchmark` and existing client libraries work immediately.
+- **Cost:** command behaviour has to match what Redis users expect.
+
+## D4: One mutex around the engine
+- **Rejected:** a read-write lock (`GET` updates LRU order, so it isn't a pure read); splitting the data into shards (faster on many cores, but complicates log order and memory limits).
+- **Why:** it is easy to reason about, and it keeps log order equal to the order of changes.
+- **Cost:** commands run one at a time, and `always` mode holds the lock during `fsync`.
+- **Revisit if:** profiling in phase 6 shows the lock is the main bottleneck.
+
+## D5: Custom binary log with checksums
+- **Rejected:** logging raw RESP commands, as the Redis append-only file does (easy to read, but has no per-record checksum); using SQLite (hides what this project is meant to teach).
+- **Why:** damaged records are detected instead of loaded.
+- **Cost:** the file isn't readable by eye.
+
+## D6: `everysec` as the default durability
+- **Rejected:** `always` as the default (slowest); `no` (loss after a power failure has no clear bound).
+- **Why:** it survives process crashes and limits power-failure loss to about a second.
+- **Cost:** that second can be lost. Users who can't accept this choose `always`.
+
+## D7: Exact LRU
+- **Rejected:** sampled LRU, as in Redis (less memory per key, but approximate); LFU (tracks popularity, but is more complex).
+- **Why:** a map with a linked list is precise, O(1) and easy to test.
+- **Cost:** two extra pointers per key, and every read changes shared state.
+
+## D8: Compaction in the background
+- **Rejected:** stopping all clients during compaction (simpler, but pauses grow with data size); forking the process as Redis does (not practical in Go's multi-threaded runtime).
+- **Why:** clients keep working, with only short pauses.
+- **Cost:** changes made during compaction must be buffered and merged correctly.
+
+## D9: Separate gateway for the web demo
+- **Rejected:** HTTP inside the database (mixes demo code with the engine); exposing the database port (unsafe).
+- **Why:** the engine stays small, and all public limits live in one place.
+- **Cost:** a second program to build and one more step per request.
+
+## D10: One free VM for everything
+- **Rejected:** Vercel or Netlify (functions don't suit a long-running process with a disk); Render's free tier (sleeps, no persistent disk); Oracle's free tier (idle VMs may be reclaimed).
+- **Why:** Google's e2-micro is always on and includes persistent disk.
+- **Cost:** we maintain the server, it has only 1 GB of memory, and the free regions are all in the US.

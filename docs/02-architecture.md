@@ -1,0 +1,89 @@
+# 2. Architecture
+
+## Components
+
+```
+                 public                         private
+┌─────────┐  HTTPS  ┌───────┐  HTTP  ┌─────────┐  RESP/TCP  ┌──────────────────┐
+│ browser │ ──────► │ Caddy │ ─────► │ gateway │ ─────────► │ DuraKV server    │
+└─────────┘         └───────┘        └─────────┘            │  connections     │
+                                                            │  parser          │
+                     redis-cli (local use) ───────────────► │  engine ──► log  │
+                                                            └──────────────────┘
+```
+
+| Component | Responsibility | Must not do |
+|---|---|---|
+| **Server** | Accept connections, one goroutine each | Know how data is stored |
+| **Parser** (`resp`) | Turn bytes into commands and replies into bytes | Know what commands mean |
+| **Engine** | Apply commands: map, expiry, LRU, ordering | Know about sockets |
+| **Log** (`aof`) | Append, flush, replay and compact records | Know about commands |
+| **Gateway** | Web page, limits, demo sessions, crash button | Touch the engine's files |
+
+The engine and parser can each be tested without a network. The gateway is a normal client, so the database works fully without it.
+
+## Life of a write: `SET name Harsh`
+
+1. The connection's goroutine reads bytes, and the parser returns `["SET", "name", "Harsh"]`.
+2. The server checks the arguments and calls the engine.
+3. The engine takes its lock.
+4. If memory is short, it logs and removes the least recently used keys.
+5. It appends the record to the log. In `always` mode it also waits for the disk.
+6. It updates the map and the LRU list, then releases the lock.
+7. The client receives `+OK`.
+
+If step 5 fails, the map is not changed and the client gets an error. The write is then unconfirmed, and may still appear after a restart; see [write failures](04-storage.md#write-failures).
+
+## Life of a read: `GET name`
+
+The engine takes the lock, checks whether the key has expired, moves it to the front of the LRU list, and returns the value. The disk is not touched.
+
+## Concurrency
+
+One mutex protects the map, the LRU list and the order of log appends. This guarantees that **the log order is the order in which changes were applied**, so replay gives the same result.
+
+A read-write lock would not help much: `GET` also updates the LRU list, so it is a write internally. See [D4](decisions.md#d4-one-mutex-around-the-engine).
+
+The cost is that in `always` mode a slow disk makes every client wait. This will be measured in the benchmarks.
+
+## Data structures
+
+| Structure | Used for | Cost |
+|---|---|---|
+| Hash map: key → entry | Lookup | O(1) average |
+| Doubly linked list of entries | LRU order | O(1) move and remove |
+| Expiry time on each entry | TTL | O(1) check |
+
+An entry holds its key, value, expiry time and list links. Memory use is an estimate: key length + value length + a fixed overhead per entry.
+
+## Expiry
+
+- **On access:** an expired key is removed when someone asks for it.
+- **In the background:** a periodic task samples keys that have an expiry and removes expired ones, so forgotten keys don't hold memory forever.
+
+## Planned layout
+
+```
+cmd/durakv/            server entry point
+cmd/durakv-gateway/    web demo entry point
+internal/resp/         protocol parser and writer
+internal/engine/       map, expiry, LRU
+internal/aof/          log, recovery, compaction
+internal/server/       TCP connections and command dispatch
+internal/gateway/      HTTP API, limits, supervisor, static page
+test/crash/            crash tests against the real binary
+```
+
+## Configuration
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--addr` | `127.0.0.1:6379` | Listen address; local only by default |
+| `--dir` | `./data` | Folder for the log |
+| `--fsync` | `everysec` | `always`, `everysec` or `no` |
+| `--maxmemory` | `0` | Memory limit in bytes; 0 means no limit |
+| `--maxclients` | `1000` | Extra connections are refused |
+
+## Shutdown
+
+On `SIGTERM` the server stops accepting connections, finishes running commands, flushes the log to disk and exits.

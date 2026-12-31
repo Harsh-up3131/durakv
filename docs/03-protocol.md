@@ -1,0 +1,63 @@
+# 3. Protocol and commands
+
+DuraKV uses a subset of **RESP2**, the Redis protocol, so existing Redis clients can talk to it.
+
+## Wire format
+
+A command is an array of length-prefixed strings. `GET name` is sent as:
+
+```
+*2\r\n$3\r\nGET\r\n$4\r\nname\r\n
+```
+
+| Reply | Example | Used for |
+|---|---|---|
+| Simple string | `+OK\r\n` | Success |
+| Error | `-ERR unknown command\r\n` | Failure |
+| Integer | `:1\r\n` | Counts |
+| Bulk string | `$5\r\nHarsh\r\n` | Values |
+| Null | `$-1\r\n` | Missing key |
+| Array | `*0\r\n` | Lists |
+
+Because lengths come first, keys and values can hold any bytes, including newlines. TCP is a stream, so the parser must handle a command split across several reads, and several commands arriving in one read (pipelining).
+
+## Commands
+
+| Command | Reply |
+|---|---|
+| `PING [message]` | `PONG`, or the message |
+| `ECHO message` | The message |
+| `SET key value [EX seconds \| PX ms] [NX \| XX]` | `OK`, or null if the `NX`/`XX` condition failed |
+| `GET key` | The value, or null |
+| `DEL key [key ...]` | Number of keys removed |
+| `EXISTS key [key ...]` | Number found |
+| `INCR key` | The new value |
+| `EXPIRE key seconds` | 1 if set, 0 if the key is missing |
+| `TTL key` | Seconds left, -1 if no expiry, -2 if missing |
+| `PERSIST key` | 1 if an expiry was removed, otherwise 0 |
+| `DBSIZE` | Number of keys |
+| `INFO` | Server statistics as text |
+| `BGREWRITEAOF` | Starts log compaction |
+| `COMMAND` | An empty array; `redis-cli` asks for this when it connects |
+
+Details to preserve:
+
+- A plain `SET` on an existing key removes its expiry.
+- `INCR` treats a missing key as 0, keeps an existing expiry, and returns an error for non-integers or overflow.
+- `NX` sets only if the key is missing; `XX` sets only if it exists.
+- `EXPIRE` with zero or a negative time deletes the key.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Key size | 64 KiB |
+| Value size | 1 MiB |
+| Arguments per command | 1,024 |
+| Idle connection timeout | 5 minutes |
+
+Lengths are checked **before** memory is allocated, so a client can't claim a huge value and exhaust the server.
+
+## Errors
+
+A wrong command or argument returns an error and keeps the connection open. Malformed RESP returns an error and closes it, because the server can no longer tell where the next command starts.

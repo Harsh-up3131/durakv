@@ -1,0 +1,59 @@
+# 5. Testing and benchmarks
+
+## Tests
+
+| Type | What it proves |
+|---|---|
+| Unit | Each command, limit and error behaves as documented |
+| Race detector (`go test -race`) | No unsafe access between goroutines in the tested paths |
+| Fuzzing | Random bytes never crash the RESP parser or log reader |
+| Model | Random operations give the same results as a simple reference map |
+| Integration | A real client gets correct replies over TCP |
+| Crash | Confirmed writes survive `SIGKILL` |
+
+Time-based tests use a fake clock instead of sleeping, so they are fast and repeatable.
+
+### Crash test
+
+1. Start the real binary with an empty folder.
+2. Several clients write unique keys and remember each write **confirmed by the server**.
+3. Send `SIGKILL` at a random moment.
+4. Restart, then check that every confirmed write is present and correct.
+5. Repeat many times, including during compaction.
+
+A write in progress at the kill may or may not be present; both are correct because it was never confirmed.
+
+### Damaged log test
+
+Take a valid log, cut it at **every byte position**, and recover each copy. Recovery must return exactly the complete records before the cut; a cut inside the header must give an empty store. A second test flips bytes and checks that the damage is detected.
+
+`SIGKILL` does not simulate power loss, so these tests do not verify `fsync` behaviour.
+
+## Benchmarks
+
+Tool: `redis-benchmark`, which works because DuraKV speaks RESP.
+
+```
+redis-benchmark -p 6379 -t set,get -n 1000000 -c 50 -d 64 -r 100000
+```
+
+| Question | Compare |
+|---|---|
+| What does durability cost? | `always`, `everysec`, `no` |
+| How does it handle more clients? | 1, 10, 50, 200 connections |
+| What does pipelining gain? | `-P 1` and `-P 16` |
+| How long is recovery? | Logs of several sizes |
+| Does compaction cause pauses? | p99 latency with and without it |
+| How far is it from Redis? | Same machine, equivalent settings |
+
+Rules:
+
+- Record CPU, memory, disk, OS, Go version, commit and exact command.
+- Run each test at least five times and report the median.
+- Report p50 and p99 latency, not only throughput.
+- State that client and server shared a machine, if they did.
+- Do not benchmark on the free demo server; shared hardware gives noisy results.
+
+## Results
+
+Not measured yet. This section is filled in during phase 6.
