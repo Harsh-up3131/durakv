@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"sync"
 )
 
 var (
@@ -24,12 +25,13 @@ const (
 	IfExists                   // XX: only if the key exists
 )
 
-// Engine is an in-memory key-value store.
+// Engine is an in-memory key-value store. It is safe for concurrent use.
 //
 // Keys and values are strings because Go strings are immutable and can hold any
 // bytes: a stored value can be handed out without copying it, and no caller can
 // change it afterwards.
 type Engine struct {
+	mu   sync.Mutex // guards data; held for the whole of each command
 	data map[string]entry
 }
 
@@ -45,6 +47,9 @@ func New() *Engine {
 // Set stores value under key, replacing any existing value. It returns false,
 // and changes nothing, if cond is not met.
 func (e *Engine) Set(key, value string, cond Condition) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	_, exists := e.data[key]
 	if (cond == IfMissing && exists) || (cond == IfExists && !exists) {
 		return false
@@ -56,6 +61,9 @@ func (e *Engine) Set(key, value string, cond Condition) bool {
 // Get returns the value under key. ok is false if the key is missing, which is
 // different from a key that holds an empty value.
 func (e *Engine) Get(key string) (value string, ok bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	ent, ok := e.data[key]
 	return ent.value, ok
 }
@@ -63,6 +71,9 @@ func (e *Engine) Get(key string) (value string, ok bool) {
 // Del removes keys and returns how many were removed. A key given twice is
 // removed, and counted, once.
 func (e *Engine) Del(keys ...string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	removed := 0
 	for _, key := range keys {
 		if _, ok := e.data[key]; ok {
@@ -76,6 +87,9 @@ func (e *Engine) Del(keys ...string) int {
 // Exists returns how many of the keys exist. As in Redis, a key given twice is
 // counted twice.
 func (e *Engine) Exists(keys ...string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	found := 0
 	for _, key := range keys {
 		if _, ok := e.data[key]; ok {
@@ -88,6 +102,9 @@ func (e *Engine) Exists(keys ...string) int {
 // Incr adds 1 to the integer under key and returns the result. A missing key
 // counts as 0. On error the value is unchanged.
 func (e *Engine) Incr(key string) (int64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	ent, exists := e.data[key]
 	var n int64
 	if exists {

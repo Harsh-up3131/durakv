@@ -2,7 +2,7 @@
 
 An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
 
-> **Status: phase 1, just started.** The design is written and the Go project is set up; no features exist yet. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+> **Status: phase 1 of 8 done.** The in-memory engine works and is tested, but there is no server to connect to yet. Progress is tracked in the [roadmap](docs/07-roadmap.md).
 
 ## Planned features
 

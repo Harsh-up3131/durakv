@@ -5,7 +5,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | Phase | Result | Status |
 |---|---|---|
 | 0 | Documentation and decisions | Done |
-| 1 | Engine in memory | In progress |
+| 1 | Engine in memory | Done |
 | 2 | Network server | Not started |
 | 3 | Persistence and recovery | Not started |
 | 4 | Expiry and eviction | Not started |
@@ -25,7 +25,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 - [x] 1.1 Install Go, create the module and set up CI
 - [x] 1.2 `SET`, `GET`, `DEL`, `EXISTS` on a map
 - [x] 1.3 `INCR` and the `NX`/`XX` options
-- [ ] 1.4 Add the lock and test with many goroutines
+- [x] 1.4 Add the lock and test with many goroutines
 
 **Done when** all tests pass with the race detector on.
 **You learn:** maps, goroutines, mutexes, race conditions.
