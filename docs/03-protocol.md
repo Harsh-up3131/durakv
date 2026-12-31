@@ -56,7 +56,8 @@ Details to preserve:
 | Value size | 1 MiB |
 | Arguments per command | 1,024 |
 | All arguments of one command together | 2 MiB |
-| Idle connection timeout | 5 minutes |
+| Time for one complete command to arrive, including idle time | 5 minutes |
+| Time for a client to accept waiting replies | 30 seconds |
 
 Lengths are checked **before** memory is allocated, so a client can't claim a huge value and exhaust the server. Memory for a large argument is then allocated as its bytes arrive. The total limit exists because 1,024 arguments of 1 MiB each would otherwise allow a 1 GiB command.
 
