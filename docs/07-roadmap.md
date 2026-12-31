@@ -23,8 +23,8 @@ Each phase ends with something that works. A phase is complete only when its **D
 
 ## Phase 1: Engine in memory
 - [x] 1.1 Install Go, create the module and set up CI
-- [ ] 1.2 `SET`, `GET`, `DEL`, `EXISTS` on a map
-- [ ] 1.3 `INCR` and the `NX`/`XX` options
+- [x] 1.2 `SET`, `GET`, `DEL`, `EXISTS` on a map
+- [x] 1.3 `INCR` and the `NX`/`XX` options
 - [ ] 1.4 Add the lock and test with many goroutines
 
 **Done when** all tests pass with the race detector on.
