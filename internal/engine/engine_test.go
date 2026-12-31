@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func wantValue(t *testing.T, e *Engine, key, want string) {
 	t.Helper()
@@ -27,7 +30,7 @@ func TestSetGet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := New()
 			wantMissing(t, e, tt.key)
-			e.Set(tt.key, tt.value)
+			e.Set(tt.key, tt.value, Always)
 			wantValue(t, e, tt.key, tt.value)
 		})
 	}
@@ -35,9 +38,9 @@ func TestSetGet(t *testing.T) {
 
 func TestSetReplacesOnlyThatKey(t *testing.T) {
 	e := New()
-	e.Set("a", "1")
-	e.Set("b", "2")
-	e.Set("a", "3")
+	e.Set("a", "1", Always)
+	e.Set("b", "2", Always)
+	e.Set("a", "3", Always)
 	wantValue(t, e, "a", "3")
 	wantValue(t, e, "b", "2")
 }
@@ -57,9 +60,9 @@ func TestDel(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := New()
-			e.Set("a", "1")
-			e.Set("b", "2")
-			e.Set("keep", "3")
+			e.Set("a", "1", Always)
+			e.Set("b", "2", Always)
+			e.Set("keep", "3", Always)
 			if got := e.Del(tt.keys...); got != tt.want {
 				t.Errorf("Del(%q) = %d, want %d", tt.keys, got, tt.want)
 			}
@@ -87,11 +90,108 @@ func TestExists(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := New()
-			e.Set("a", "1")
-			e.Set("empty", "")
+			e.Set("a", "1", Always)
+			e.Set("empty", "", Always)
 			if got := e.Exists(tt.keys...); got != tt.want {
 				t.Errorf("Exists(%q) = %d, want %d", tt.keys, got, tt.want)
 			}
+		})
+	}
+}
+
+func TestSetConditions(t *testing.T) {
+	tests := []struct {
+		name   string
+		cond   Condition
+		exists bool
+		want   bool
+	}{
+		{"NX on missing key", IfMissing, false, true},
+		{"NX on existing key", IfMissing, true, false},
+		{"XX on missing key", IfExists, false, false},
+		{"XX on existing key", IfExists, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := New()
+			if tt.exists {
+				// An empty value must still count as existing.
+				e.Set("k", "", Always)
+			}
+			if got := e.Set("k", "new", tt.cond); got != tt.want {
+				t.Fatalf("Set = %v, want %v", got, tt.want)
+			}
+			switch {
+			case tt.want:
+				wantValue(t, e, "k", "new")
+			case tt.exists:
+				wantValue(t, e, "k", "")
+			default:
+				wantMissing(t, e, "k")
+			}
+		})
+	}
+}
+
+func TestIncr(t *testing.T) {
+	tests := []struct {
+		start string
+		want  int64
+		text  string
+	}{
+		{"0", 1, "1"},
+		{"41", 42, "42"},
+		{"-1", 0, "0"},
+		{"9223372036854775806", 9223372036854775807, "9223372036854775807"},
+		{"-9223372036854775808", -9223372036854775807, "-9223372036854775807"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.start, func(t *testing.T) {
+			e := New()
+			e.Set("n", tt.start, Always)
+			if got, err := e.Incr("n"); err != nil || got != tt.want {
+				t.Fatalf("Incr = %d, %v; want %d, nil", got, err, tt.want)
+			}
+			wantValue(t, e, "n", tt.text)
+		})
+	}
+}
+
+func TestIncrMissingKeyStartsAtZero(t *testing.T) {
+	e := New()
+	for want := int64(1); want <= 3; want++ {
+		if got, err := e.Incr("n"); err != nil || got != want {
+			t.Fatalf("Incr = %d, %v; want %d, nil", got, err, want)
+		}
+	}
+	wantValue(t, e, "n", "3")
+}
+
+// The accepted and rejected forms were checked against Redis 8.12.2.
+func TestIncrErrorsLeaveValueUnchanged(t *testing.T) {
+	tests := []struct {
+		value string
+		want  error
+	}{
+		{"", ErrNotInteger},
+		{"abc", ErrNotInteger},
+		{"1.0", ErrNotInteger},
+		{" 5", ErrNotInteger},
+		{"5 ", ErrNotInteger},
+		{"+5", ErrNotInteger},
+		{"007", ErrNotInteger},
+		{"-0", ErrNotInteger},
+		{"9223372036854775808", ErrNotInteger},
+		{"9223372036854775807", ErrOverflow},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			e := New()
+			e.Set("n", tt.value, Always)
+			if _, err := e.Incr("n"); !errors.Is(err, tt.want) {
+				t.Fatalf("Incr error = %v, want %v", err, tt.want)
+			}
+			wantValue(t, e, "n", tt.value)
 		})
 	}
 }

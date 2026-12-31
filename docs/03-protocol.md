@@ -43,7 +43,8 @@ Because lengths come first, keys and values can hold any bytes, including newlin
 Details to preserve:
 
 - A plain `SET` on an existing key removes its expiry.
-- `INCR` treats a missing key as 0, keeps an existing expiry, and returns an error for non-integers or overflow.
+- `INCR` treats a missing key as 0, keeps an existing expiry, and returns an error for non-integers or overflow. As in Redis, only the plain form counts as an integer: `+5`, `007` and `-0` are errors.
+- A key repeated in one command is counted once by `DEL` and every time by `EXISTS`.
 - `NX` sets only if the key is missing; `XX` sets only if it exists.
 - `EXPIRE` with zero or a negative time deletes the key.
 
