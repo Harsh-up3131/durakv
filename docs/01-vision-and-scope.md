@@ -37,4 +37,4 @@ Most applications use a store like Redis without seeing what happens inside it. 
 - [x] The crash test kills the server repeatedly during writes and never loses a confirmed write
 - [x] Memory use stays bounded when the memory limit is reached
 - [x] Benchmark results are published with the hardware and exact commands
-- [ ] The demo is live over HTTPS and restarts itself after a crash or reboot
+- [x] The demo is live over HTTPS and restarts itself after a crash or reboot
