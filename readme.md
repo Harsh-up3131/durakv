@@ -88,3 +88,7 @@ More in [testing and benchmarks](docs/05-testing.md).
 ## Limitations
 
 DuraKV is a learning project, not a replacement for Redis. It runs on a single machine, all data must fit in memory, and it has no authentication, so its port must never be exposed to the internet.
+
+## License
+
+DuraKV is released under the [MIT license](LICENSE). The two fonts of the demo page have [their own open license](internal/gateway/page/fonts/OFL.txt).
