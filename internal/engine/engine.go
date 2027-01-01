@@ -43,6 +43,10 @@ type Engine struct {
 	mu   sync.Mutex
 	data map[string]entry
 	log  Log
+
+	// expiring has the keys in data that have an expiry. Only store and remove
+	// change it and data, to keep them in step.
+	expiring map[string]struct{}
 }
 
 // Log stores changes so they can be replayed. *aof.Log implements it.
@@ -56,12 +60,38 @@ type noLog struct{}
 func (noLog) Append(...aof.Record) error { return nil }
 
 type entry struct {
-	value string
+	value    string
+	expireAt int64 // Unix time in milliseconds; 0 means never
 }
 
 // New returns an empty engine that keeps data only in memory.
 func New() *Engine {
-	return &Engine{data: make(map[string]entry), log: noLog{}}
+	return &Engine{data: make(map[string]entry), expiring: make(map[string]struct{}), log: noLog{}}
+}
+
+// lookup returns the entry under key. An expired key counts as missing, and is
+// removed.
+func (e *Engine) lookup(key string) (entry, bool) {
+	ent, ok := e.data[key]
+	if ok && ent.expired() {
+		e.remove(key)
+		return entry{}, false
+	}
+	return ent, ok
+}
+
+func (e *Engine) store(key string, ent entry) {
+	e.data[key] = ent
+	if ent.expireAt != 0 {
+		e.expiring[key] = struct{}{}
+	} else {
+		delete(e.expiring, key)
+	}
+}
+
+func (e *Engine) remove(key string) {
+	delete(e.data, key)
+	delete(e.expiring, key)
 }
 
 // LogTo makes the engine write all further changes to log.
@@ -72,41 +102,47 @@ func (e *Engine) LogTo(log Log) {
 	e.log = log
 }
 
-// Replay makes a change that was read from the log, without logging it again.
+// Replay makes a change that was read from the log, without logging it again. It
+// keeps keys that have expired: a later record may make them permanent. Call
+// RemoveExpired at the end.
 func (e *Engine) Replay(r aof.Record) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	// Ignoring an expiry would keep a key forever, so refuse it until the
-	// engine supports expiry.
-	if r.ExpireAt != 0 || r.Op == aof.OpExpire {
-		return errors.New("expiry is not supported yet")
-	}
 	switch r.Op {
 	case aof.OpSet:
-		e.data[r.Key] = entry{value: r.Value}
+		e.store(r.Key, entry{value: r.Value, expireAt: r.ExpireAt})
 	case aof.OpDel:
-		delete(e.data, r.Key)
+		e.remove(r.Key)
+	case aof.OpExpire:
+		if ent, ok := e.data[r.Key]; ok {
+			ent.expireAt = r.ExpireAt
+			e.store(r.Key, ent)
+		}
 	default:
 		return fmt.Errorf("unknown operation %d", r.Op)
 	}
 	return nil
 }
 
-// Set stores value under key, replacing any existing value. It returns false,
-// and changes nothing, if cond is not met or there is an error.
+// Set stores value under key, replacing any existing value and expiry. It
+// returns false, and changes nothing, if cond is not met or there is an error.
 func (e *Engine) Set(key, value string, cond Condition) (bool, error) {
+	return e.set(key, entry{value: value}, cond)
+}
+
+func (e *Engine) set(key string, ent entry, cond Condition) (bool, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	_, exists := e.data[key]
+	_, exists := e.lookup(key)
 	if (cond == IfMissing && exists) || (cond == IfExists && !exists) {
 		return false, nil
 	}
-	if err := e.log.Append(aof.Record{Op: aof.OpSet, Key: key, Value: value}); err != nil {
+	if err := e.log.Append(aof.Record{Op: aof.OpSet, Key: key, Value: ent.value, ExpireAt: ent.expireAt}); err != nil {
 		return false, err
 	}
-	e.data[key] = entry{value: value}
+	e.store(key, ent)
 	return true, nil
 }
 
@@ -116,7 +152,7 @@ func (e *Engine) Get(key string) (value string, ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	ent, ok := e.data[key]
+	ent, ok := e.lookup(key)
 	return ent.value, ok
 }
 
@@ -129,7 +165,7 @@ func (e *Engine) Del(keys ...string) (int, error) {
 	var records []aof.Record
 	seen := make(map[string]bool, len(keys))
 	for _, key := range keys {
-		if _, ok := e.data[key]; ok && !seen[key] {
+		if _, ok := e.lookup(key); ok && !seen[key] {
 			seen[key] = true
 			records = append(records, aof.Record{Op: aof.OpDel, Key: key})
 		}
@@ -141,7 +177,7 @@ func (e *Engine) Del(keys ...string) (int, error) {
 		return 0, err
 	}
 	for _, r := range records {
-		delete(e.data, r.Key)
+		e.remove(r.Key)
 	}
 	return len(records), nil
 }
@@ -154,7 +190,7 @@ func (e *Engine) Exists(keys ...string) int {
 
 	found := 0
 	for _, key := range keys {
-		if _, ok := e.data[key]; ok {
+		if _, ok := e.lookup(key); ok {
 			found++
 		}
 	}
@@ -162,16 +198,16 @@ func (e *Engine) Exists(keys ...string) int {
 }
 
 // Incr adds 1 to the integer under key and returns the result. A missing key
-// counts as 0. On error the value is unchanged.
+// counts as 0, and an existing expiry is kept. On error the value is unchanged.
 func (e *Engine) Incr(key string) (int64, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	ent, exists := e.data[key]
+	ent, exists := e.lookup(key)
 	var n int64
 	if exists {
 		var err error
-		if n, err = parseInt(ent.value); err != nil {
+		if n, err = ParseInt(ent.value); err != nil {
 			return 0, err
 		}
 	}
@@ -180,16 +216,16 @@ func (e *Engine) Incr(key string) (int64, error) {
 	}
 	n++
 	ent.value = strconv.FormatInt(n, 10)
-	if err := e.log.Append(aof.Record{Op: aof.OpSet, Key: key, Value: ent.value}); err != nil {
+	if err := e.log.Append(aof.Record{Op: aof.OpSet, Key: key, Value: ent.value, ExpireAt: ent.expireAt}); err != nil {
 		return 0, err
 	}
-	e.data[key] = ent
+	e.store(key, ent)
 	return n, nil
 }
 
-// parseInt accepts only the form an integer is printed in. Like Redis, it
+// ParseInt accepts only the form an integer is printed in. Like Redis, it
 // rejects "+5", "007" and "-0", which strconv.ParseInt allows.
-func parseInt(s string) (int64, error) {
+func ParseInt(s string) (int64, error) {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || strconv.FormatInt(n, 10) != s {
 		return 0, ErrNotInteger
@@ -197,7 +233,8 @@ func parseInt(s string) (int64, error) {
 	return n, nil
 }
 
-// Len returns the number of keys.
+// Len returns the number of keys. As in Redis, it can include keys that have
+// expired but have not been removed yet.
 func (e *Engine) Len() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()

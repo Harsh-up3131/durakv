@@ -59,7 +59,7 @@ An entry holds its key, value, expiry time and list links. Memory use is an esti
 ## Expiry
 
 - **On access:** an expired key is removed when someone asks for it.
-- **In the background:** a periodic task samples keys that have an expiry and removes expired ones, so forgotten keys don't hold memory forever.
+- **In the background:** a periodic task samples keys that have an expiry and removes expired ones, so forgotten keys don't hold memory forever. Every 100 ms it checks about 20 of them, and repeats at once while more than a quarter had expired. Other commands can run between samples.
 
 ## Planned layout
 

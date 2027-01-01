@@ -16,10 +16,10 @@ Time-based tests use a fake clock instead of sleeping, so they are fast and repe
 ### Crash test
 
 1. Start the real server, as a separate process, with an empty folder.
-2. Several clients change their own keys with `SET`, `INCR` and `DEL`, and remember each change **confirmed by the server**.
+2. Several clients change their own keys with `SET`, `INCR`, `DEL`, `EXPIRE` and `PERSIST`, and remember each change **confirmed by the server**.
 3. Send `SIGKILL` at a random moment.
 4. In some rounds, restart and kill it again while it loads the data.
-5. Restart, then check every key: confirmed changes are present, deleted keys stay deleted, and there are no extra keys.
+5. Restart, then check every key: confirmed changes are present, deleted keys stay deleted, expiries are kept, and there are no extra keys.
 6. Repeat many times for each `--fsync` setting. Compaction will be added in phase 5.
 
 ```

@@ -109,7 +109,13 @@ func TestReplayAfterConcurrentChangesGivesSameData(t *testing.T) {
 	inParallel(func(w int) {
 		for i := range 200 {
 			key := strconv.Itoa(i % 5)
-			switch (w + i) % 4 {
+			switch (w + i) % 7 {
+			case 4:
+				e.SetWithTTL(key, "0", Always, 3_600_000)
+			case 5:
+				e.Expire(key, 3_600_000)
+			case 6:
+				e.Persist(key)
 			case 0:
 				e.Set(key, strconv.Itoa(w*1000+i), Always)
 			case 1:
@@ -132,14 +138,8 @@ func TestReplayAfterConcurrentChangesGivesSameData(t *testing.T) {
 	}
 }
 
-func TestReplayRefusesWhatItCannotDo(t *testing.T) {
-	for _, r := range []aof.Record{
-		{Op: aof.OpSet, Key: "k", ExpireAt: 1},
-		{Op: aof.OpExpire, Key: "k"},
-		{Op: 99, Key: "k"},
-	} {
-		if err := New().Replay(r); err == nil {
-			t.Errorf("Replay(%+v) succeeded", r)
-		}
+func TestReplayRefusesUnknownOperation(t *testing.T) {
+	if err := New().Replay(aof.Record{Op: 99, Key: "k"}); err == nil {
+		t.Error("Replay succeeded")
 	}
 }

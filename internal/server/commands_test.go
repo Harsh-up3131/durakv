@@ -3,6 +3,7 @@ package server
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Harsh-up3131/durakv/internal/aof"
 	"github.com/Harsh-up3131/durakv/internal/engine"
@@ -12,6 +13,7 @@ import (
 func TestDispatch(t *testing.T) {
 	longKey := strings.Repeat("k", 64<<10+1)
 	const tooLong = "-ERR key is too long (limit 65536 bytes)\r\n"
+	const notInteger = "-ERR value is not an integer or out of range\r\n"
 	const syntax = "-ERR syntax error\r\n"
 
 	// Each engine starts with name=Harsh and n=5.
@@ -34,7 +36,29 @@ func TestDispatch(t *testing.T) {
 		{[]string{"SET", "k", "v", "NX", "XX"}, syntax},
 		{[]string{"SET", "k", "v", "XX", "NX"}, syntax},
 		{[]string{"SET", "k", "v", "what"}, syntax},
-		{[]string{"SET", "k", "v", "EX", "5"}, "-ERR expiry is not supported yet\r\n"},
+		{[]string{"SET", "k", "v", "EX", "5"}, "+OK\r\n"},
+		{[]string{"SET", "k", "v", "nx", "px", "5"}, "+OK\r\n"},
+		{[]string{"SET", "k", "v", "EX", "5", "XX"}, "$-1\r\n"},
+		{[]string{"SET", "k", "v", "EX", "5", "EX", "6"}, "+OK\r\n"},
+		{[]string{"SET", "k", "v", "EX", "5", "PX", "5"}, syntax},
+		{[]string{"SET", "k", "v", "EX"}, syntax},
+		{[]string{"SET", "k", "v", "EX", "abc", "what"}, syntax},
+		{[]string{"SET", "k", "v", "EX", "abc"}, notInteger},
+		{[]string{"SET", "k", "v", "EX", "0"}, "-ERR invalid expire time in 'set' command\r\n"},
+		{[]string{"SET", "k", "v", "PX", "-1"}, "-ERR invalid expire time in 'set' command\r\n"},
+		{[]string{"SET", "k", "v", "EX", "9223372036854775807"}, "-ERR invalid expire time in 'set' command\r\n"},
+		{[]string{"SET", "k", "v", "PX", "9223372036854775807"}, "-ERR invalid expire time in 'set' command\r\n"},
+
+		{[]string{"EXPIRE", "name", "5"}, ":1\r\n"},
+		{[]string{"EXPIRE", "missing", "5"}, ":0\r\n"},
+		{[]string{"EXPIRE", "name", "0"}, ":1\r\n"},
+		{[]string{"EXPIRE", "name", "-9223372036854775"}, ":1\r\n"},
+		{[]string{"EXPIRE", "name", "-9223372036854775808"}, "-ERR invalid expire time in 'expire' command\r\n"},
+		{[]string{"EXPIRE", "name", "9223372036854775807"}, "-ERR invalid expire time in 'expire' command\r\n"},
+		{[]string{"EXPIRE", "missing", "abc"}, notInteger},
+		{[]string{"TTL", "name"}, ":-1\r\n"},
+		{[]string{"TTL", "missing"}, ":-2\r\n"},
+		{[]string{"PERSIST", "name"}, ":0\r\n"},
 		{[]string{"SET", "k"}, "-ERR wrong number of arguments for 'set' command\r\n"},
 		{[]string{"SET", longKey, "v"}, tooLong},
 		{[]string{"SET", longKey[1:], "v"}, "+OK\r\n"},
@@ -47,7 +71,7 @@ func TestDispatch(t *testing.T) {
 		{[]string{"DEL", "name", longKey}, tooLong},
 		{[]string{"EXISTS", "name", "name", "missing"}, ":2\r\n"},
 		{[]string{"INCR", "n"}, ":6\r\n"},
-		{[]string{"INCR", "name"}, "-ERR value is not an integer or out of range\r\n"},
+		{[]string{"INCR", "name"}, notInteger},
 
 		{[]string{"NOPE", "x"}, "-ERR unknown command 'NOPE'\r\n"},
 		{[]string{""}, "-ERR unknown command ''\r\n"},
@@ -102,4 +126,23 @@ func TestFailedLogRefusesWritesButNotReads(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", tt.args, sb.String(), tt.want)
 		}
 	}
+}
+
+func TestTTLIsRoundedToTheNearestSecond(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for ms, want := range map[string]string{
+			"499": ":0\r\n", "500": ":1\r\n", "1499": ":1\r\n", "1500": ":2\r\n", "9000000000000000000": ":9000000000000000\r\n",
+		} {
+			e := engine.New()
+			var sb strings.Builder
+			w := resp.NewWriter(&sb)
+			dispatch(e, w, []string{"SET", "k", "v", "PX", ms})
+			dispatch(e, w, []string{"TTL", "k"})
+			dispatch(e, w, []string{"PERSIST", "k"})
+			w.Flush()
+			if got := sb.String(); got != "+OK\r\n"+want+":1\r\n" {
+				t.Errorf("PX %s: got %q, want TTL %q", ms, got, want)
+			}
+		}
+	})
 }
