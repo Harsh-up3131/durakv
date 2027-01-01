@@ -21,7 +21,7 @@ var quiet = slog.New(slog.DiscardHandler)
 // open opens the log in dir and returns the records it replayed.
 func open(dir string) (*Log, []Record, error) {
 	var got []Record
-	l, err := Open(dir, Never, quiet, func(r Record) error {
+	l, err := Open(dir, Options{Fsync: Never, Logger: quiet}, func(r Record) error {
 		got = append(got, r)
 		return nil
 	})
@@ -52,34 +52,143 @@ func TestReopenReplaysEverything(t *testing.T) {
 	}
 }
 
-func TestOpenAfterCrash(t *testing.T) {
-	log, _ := encode(t, sample[0])
-	for cut := range len(log) {
-		dir := t.TempDir()
-		path := filepath.Join(dir, logName)
-		if err := os.WriteFile(path, log[:cut], 0o600); err != nil {
+// writeLog puts a log file in a new folder.
+func writeLog(t *testing.T, log []byte) (dir, path string) {
+	t.Helper()
+	dir = t.TempDir()
+	path = filepath.Join(dir, logName)
+	if err := os.WriteFile(path, log, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir, path
+}
+
+func expectFile(t *testing.T, path string, want []byte) {
+	t.Helper()
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("%s holds %x, %v; want %x", filepath.Base(path), got, err, want)
+	}
+}
+
+// expectCopy checks the saved copies of damaged parts; want is nil for none.
+func expectCopy(t *testing.T, dir string, want []byte) {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(dir, logName+".damaged-*"))
+	switch {
+	case want == nil && len(files) != 0:
+		t.Errorf("unexpected copies %q", files)
+	case want != nil && len(files) != 1:
+		t.Errorf("copies = %q, want one", files)
+	case want != nil:
+		expectFile(t, files[0], want)
+	}
+}
+
+// A crash can cut the log anywhere. It must open with every complete record,
+// keep a copy of the rest, and work normally from then on.
+func TestOpenAfterCutAtEveryByte(t *testing.T) {
+	log, ends := encode(t, sample...)
+	for cut := range len(log) + 1 {
+		dir, path := writeLog(t, log[:cut])
+		complete := 0
+		for complete+1 < len(ends) && ends[complete+1] <= cut {
+			complete++
+		}
+		good := log[:ends[complete]]
+		var rest []byte
+		if cut > len(good) {
+			rest = log[len(good):cut]
+		}
+
+		l, got, err := open(dir)
+		if err != nil || !slices.Equal(got, sample[:complete]) {
+			t.Fatalf("cut at %d: replayed %d records, %v; want %d", cut, len(got), err, complete)
+		}
+		expectFile(t, path, good)
+		expectCopy(t, dir, rest)
+
+		if err := l.Append(sample[complete:]...); err != nil {
 			t.Fatal(err)
 		}
-		l, got, err := open(dir)
-		if cut <= len(header) { // no data yet, so start an empty log
-			if err != nil || len(got) != 0 {
-				t.Fatalf("cut at %d: replayed %d records, %v", cut, len(got), err)
-			}
-			l.Append(sample[0])
-			l.Close()
-			if now, _ := os.ReadFile(path); !bytes.Equal(now, log) {
-				t.Errorf("cut at %d: log is %x, want %x", cut, now, log)
-			}
-			continue
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
 		}
-		// Half a record: refuse, without touching the file.
-		if err == nil {
-			t.Fatalf("cut at %d: opened a damaged log", cut)
-		}
-		if now, _ := os.ReadFile(path); !bytes.Equal(now, log[:cut]) {
-			t.Errorf("cut at %d: the damaged log was changed", cut)
-		}
+		expectFile(t, path, log)
 	}
+}
+
+func TestDamageInTheMiddle(t *testing.T) {
+	log, ends := encode(t, sample...)
+	log[ends[2]-1] ^= 1 // the second record
+	dir, path := writeLog(t, log)
+
+	if _, _, err := open(dir); err == nil || !strings.Contains(err.Error(), "--repair") {
+		t.Fatalf("open = %v, want an error that mentions --repair", err)
+	}
+	expectFile(t, path, log)
+	expectCopy(t, dir, nil)
+
+	var got []Record
+	l, err := Open(dir, Options{Fsync: Never, Repair: true, Logger: quiet}, func(r Record) error {
+		got = append(got, r)
+		return nil
+	})
+	if err != nil || !slices.Equal(got, sample[:1]) {
+		t.Fatalf("with Repair: replayed %+v, %v", got, err)
+	}
+	l.Close()
+	expectFile(t, path, log[:ends[1]])
+	expectCopy(t, dir, log[ends[1]:])
+
+	l, got, err = open(dir)
+	if err != nil || !slices.Equal(got, sample[:1]) {
+		t.Fatalf("after repair: replayed %+v, %v", got, err)
+	}
+	l.Close()
+}
+
+// Repair is only for damaged records. It must not erase a file that isn't ours,
+// or records that the engine doesn't accept.
+func TestRepairLeavesOtherProblemsAlone(t *testing.T) {
+	log, _ := encode(t, sample...)
+	for name, tt := range map[string]struct {
+		log    []byte
+		replay func(Record) error
+	}{
+		"another file":  {[]byte("my shopping list"), func(Record) error { return nil }},
+		"newer version": {[]byte("DURAKV\x02data"), func(Record) error { return nil }},
+		"replay error":  {log, func(Record) error { return errors.New("refused") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, path := writeLog(t, tt.log)
+			if _, err := Open(dir, Options{Fsync: Never, Repair: true, Logger: quiet}, tt.replay); err == nil {
+				t.Error("Open succeeded")
+			}
+			expectFile(t, path, tt.log)
+			expectCopy(t, dir, nil)
+		})
+	}
+}
+
+// If the copy can't be made, the damaged part must stay in the log.
+func TestNothingIsRemovedWithoutACopy(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only folder")
+	}
+	log, _ := encode(t, sample...)
+	log = log[:len(log)-1]
+	dir, path := writeLog(t, log)
+	if err := os.WriteFile(filepath.Join(dir, lockName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	if _, _, err := open(dir); err == nil || !strings.Contains(err.Error(), "cannot save a copy") {
+		t.Errorf("err = %v, want cannot save a copy", err)
+	}
+	expectFile(t, path, log)
 }
 
 func TestOpenFails(t *testing.T) {
@@ -105,7 +214,7 @@ func TestOpenFails(t *testing.T) {
 		l.Append(sample[0])
 		l.Close()
 		refused := errors.New("refused")
-		if _, err := Open(dir, Never, quiet, func(Record) error { return refused }); !errors.Is(err, refused) {
+		if _, err := Open(dir, Options{Fsync: Never, Logger: quiet}, func(Record) error { return refused }); !errors.Is(err, refused) {
 			t.Errorf("err = %v, want %v", err, refused)
 		}
 		l, _, err := open(dir)
@@ -125,7 +234,9 @@ func TestOpenFails(t *testing.T) {
 type fakeFile struct {
 	mu                sync.Mutex
 	calls             []string
+	data              []byte
 	writeErr, syncErr error
+	truncateErr       error
 }
 
 func (f *fakeFile) Write(p []byte) (int, error) {
@@ -133,9 +244,21 @@ func (f *fakeFile) Write(p []byte) (int, error) {
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "write")
 	if f.writeErr != nil {
-		return len(p) / 2, f.writeErr // as when the disk fills up
+		f.data = append(f.data, p[:len(p)/2]...) // as when the disk fills up
+		return len(p) / 2, f.writeErr
 	}
+	f.data = append(f.data, p...)
 	return len(p), nil
+}
+
+func (f *fakeFile) Truncate(size int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "truncate")
+	if f.truncateErr == nil {
+		f.data = f.data[:size]
+	}
+	return f.truncateErr
 }
 
 func (f *fakeFile) Sync() error {
@@ -163,7 +286,9 @@ func (f *fakeFile) fail(write, sync error) {
 	f.writeErr, f.syncErr = write, sync
 }
 
-func fakeLog(f file, fsync Fsync) *Log { return newLog(f, io.NopCloser(nil), fsync, quiet) }
+func fakeLog(f file, fsync Fsync) *Log {
+	return newLog(f, 0, io.NopCloser(nil), Options{Fsync: fsync, Logger: quiet})
+}
 
 func TestFsyncSettings(t *testing.T) {
 	t.Run("always", func(t *testing.T) {
@@ -222,8 +347,8 @@ func TestFailureStopsAllWrites(t *testing.T) {
 			t.Errorf("Close = %v, want ErrFailed", err)
 		}
 	}
-	t.Run("write", func(t *testing.T) {
-		f := &fakeFile{writeErr: broken}
+	t.Run("write that can't be undone", func(t *testing.T) {
+		f := &fakeFile{writeErr: broken, truncateErr: broken}
 		l := fakeLog(f, Never)
 		if err := l.Append(sample[0]); err != ErrFailed {
 			t.Errorf("Append = %v, want ErrFailed", err)
@@ -249,6 +374,37 @@ func TestFailureStopsAllWrites(t *testing.T) {
 			check(t, l, f)
 		})
 	})
+}
+
+// A full disk must not need a restart: each failed write is undone completely,
+// and writing works again when there is space.
+func TestFailedWriteIsUndone(t *testing.T) {
+	var messages bytes.Buffer
+	f := &fakeFile{}
+	l := newLog(f, 0, io.NopCloser(nil), Options{Fsync: Never, Logger: slog.New(slog.NewTextHandler(&messages, nil))})
+	if err := l.Append(sample[0]); err != nil {
+		t.Fatal(err)
+	}
+	f.fail(errors.New("disk full"), nil)
+	for range 100 {
+		if err := l.Append(sample[1]); err != ErrNotSaved {
+			t.Fatalf("Append = %v, want ErrNotSaved", err)
+		}
+	}
+	f.fail(nil, nil)
+	if err := l.Append(sample[2:]...); err != nil {
+		t.Fatalf("Append with space again = %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Errorf("Close = %v", err)
+	}
+	want, _ := encode(t, append([]Record{sample[0]}, sample[2:]...)...)
+	if !bytes.Equal(f.data, want[len(header):]) {
+		t.Errorf("log holds %x\nwant %x", f.data, want[len(header):])
+	}
+	if n := strings.Count(messages.String(), "\n"); n != 2 {
+		t.Errorf("%d messages for 100 failures, want one failure and one recovery:\n%s", n, &messages)
+	}
 }
 
 func TestInvalidRecordDoesNotStopTheLog(t *testing.T) {
