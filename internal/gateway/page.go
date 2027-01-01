@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -14,7 +15,7 @@ var pageFiles embed.FS
 
 // The page may load only its own files and talk only to this site. Trusted
 // types make the browser refuse to turn any text into HTML.
-const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
+const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'"
 
 func addPage(mux *http.ServeMux) {
@@ -23,6 +24,9 @@ func addPage(mux *http.ServeMux) {
 		"/style.css": "style.css",
 		"/app.js":    "app.js",
 		"/icon.svg":  "icon.svg",
+
+		"/fonts/hanken-grotesk.woff2": "fonts/hanken-grotesk.woff2",
+		"/fonts/jetbrains-mono.woff2": "fonts/jetbrains-mono.woff2",
 	} {
 		content, err := pageFiles.ReadFile("page/" + name)
 		if err != nil {
@@ -32,6 +36,9 @@ func addPage(mux *http.ServeMux) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
 			h.Set("Content-Security-Policy", pagePolicy)
+			if strings.HasSuffix(name, ".woff2") {
+				h.Set("Content-Type", "font/woff2") // not known on every system
+			}
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("Cache-Control", "no-cache") // ask each time, but download only after a change

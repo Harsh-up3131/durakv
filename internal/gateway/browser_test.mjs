@@ -52,9 +52,10 @@ class Page {
     await page.call("Runtime.enable");
     await page.call("Log.enable");
     await page.call("Page.enable");
+    await page.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
     await page.size(1280, 900);
     await page.call("Page.navigate", { url });
-    await until("page is connected", () => page.eval(`document.getElementById("status")?.textContent === "Server running"`));
+    await until("page is connected", () => page.eval(`document.getElementById("status")?.textContent === "Running"`));
     return page;
   }
   call(method, params = {}) {
@@ -102,6 +103,32 @@ class Page {
   }
 }
 
+// lowContrast runs in the page. It returns texts with a contrast below 4.5:1.
+function lowContrast() {
+  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgba = (color) => {
+    canvas.clearRect(0, 0, 1, 1);
+    canvas.fillStyle = color;
+    canvas.fillRect(0, 0, 1, 1);
+    return [...canvas.getImageData(0, 0, 1, 1).data];
+  };
+  const light = (color) => {
+    const [r, g, b] = rgba(color).map((c) => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const found = [];
+  for (const el of document.querySelectorAll("body *")) {
+    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim()).join("");
+    if (!text || !el.checkVisibility()) continue;
+    let behind = el;
+    while (behind.parentElement && rgba(getComputedStyle(behind).backgroundColor)[3] < 255) behind = behind.parentElement;
+    const [a, b] = [light(getComputedStyle(el).color), light(getComputedStyle(behind).backgroundColor)];
+    const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (contrast < 4.5) found.push(`${contrast.toFixed(2)} ${text}`);
+  }
+  return found;
+}
+
 const children = [];
 function start(program, args) {
   const child = spawn(program, args, { stdio: ["ignore", "ignore", "pipe"] });
@@ -135,9 +162,10 @@ try {
   assert.equal(await page.run("GET evil"), JSON.stringify(evil));
   assert.match(await page.run(evil), /^\(error\)/);
   assert.equal(await page.eval("window.hacked"), undefined);
-  assert.equal(await page.eval(`document.querySelectorAll("#screen img, #screen script, #paper img, #paper script").length`), 0);
+  assert.equal(await page.eval(`document.querySelectorAll("#screen img, #screen script, #log img, #log script").length`), 0);
 
-  assert.equal(await page.text("paper"), `SET name "Hello world"\nSET evil '${evil}'`, "only changes are printed");
+  const log = (p = page) => p.eval(`[...document.querySelectorAll("#log span")].map((e) => e.textContent).join("\\n")`);
+  assert.equal(await log(), `SET name "Hello world"\nSET evil '${evil}'`, "only changes are logged");
   await page.key("ArrowUp", 38);
   assert.equal(await page.eval(`document.getElementById("line").value`), evil);
   await page.eval(`document.getElementById("line").value = ""`);
@@ -147,16 +175,25 @@ try {
 
   await sleep(2000); // lets the rate limit recover after the commands above
   await page.click("#crash");
-  await until("crash result", async () => (await page.text("screen")).includes("It was back after"));
-  await until("check of the keys", async () => (await page.text("screen")).includes(`evil is still`));
+  await until("crash result", async () => /^Back in \d+ ms\. All 2 keys checked are unchanged\.$/.test(await page.text("crash-note")));
   assert.match(await page.text("screen"), /name is still "Hello world"/);
-  assert.match(await page.text("paper"), /Server killed\nBack after \d+ ms$/);
+  assert.match(await page.text("screen"), /evil is still/);
+  assert.match(await log(), /Server killed\nBack in \d+ ms$/);
   assert.match(await page.text("crash"), /^Ready in \d+ s$/);
   assert.equal(await page.eval(`document.getElementById("crash").disabled`), true);
   assert.match(gateway.output, /crash requested/);
   await page.click(".examples button"); // SET city Tokyo
-  await until("example", async () => (await page.text("paper")).endsWith("SET city Tokyo"));
+  await until("example", async () => (await log()).endsWith("SET city Tokyo"));
+  await until("uptime starts again", async () => /^\d s$/.test(await page.text("uptime")));
   await page.shot("2-after-crash");
+  assert.deepEqual(await page.eval(`document.fonts.ready.then(() => [...document.fonts].map((f) => f.status))`), ["loaded", "loaded"]);
+  for (const scheme of ["light", "dark"]) {
+    await page.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+    await sleep(300); // colours change slowly
+    assert.deepEqual(await page.eval(`(${lowContrast})()`), [], `${scheme}: text that is hard to read`);
+  }
+  await page.shot("2-dark");
+  await page.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
 
   // Another tab shares the minute, and is told how long to wait.
   const other = await Page.open(debug, url);

@@ -38,7 +38,7 @@ Needs Chrome and Node 22 or later, and no packages. It uses its own browser prof
 go build -o bin/ ./cmd/... && node internal/gateway/browser_test.mjs bin
 ```
 
-It types commands, tries to inject a script, crashes the server and checks that the keys are back.
+It types commands, tries to inject a script, measures the contrast of all text in light and dark, crashes the server and checks that the keys are back.
 
 ### Compaction test
 
