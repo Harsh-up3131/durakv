@@ -1,0 +1,8 @@
+# Caddy gets and renews the HTTPS certificate by itself. With DOMAIN=localhost
+# it makes its own, which browsers warn about.
+{$DOMAIN} {
+	encode
+	header Strict-Transport-Security "max-age=31536000"
+	# Caddy replaces any X-Forwarded headers that visitors send.
+	reverse_proxy gateway:8080
+}

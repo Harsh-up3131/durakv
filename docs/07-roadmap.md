@@ -12,7 +12,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 5 | Compaction | Done |
 | 6 | Hardening and benchmarks | Done |
 | 7 | Web demo | Done |
-| 8 | Deployment and presentation | Not started |
+| 8 | Deployment and presentation | In progress |
 
 ## Phase 0: Documentation
 - [x] 0.1 Write the design documents
@@ -89,7 +89,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 **You learn:** API design, process control, abuse prevention.
 
 ## Phase 8: Deployment and presentation
-- [ ] 8.1 Dockerfile and Compose file
+- [x] 8.1 Dockerfile and Compose file
 - [ ] 8.2 Image publishing from GitHub Actions
 - [ ] 8.3 VM, domain and HTTPS
 - [ ] 8.4 Monitoring and a reboot test
