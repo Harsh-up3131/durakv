@@ -82,8 +82,9 @@ func TestWhatIsLogged(t *testing.T) {
 	}
 }
 
-// The log must be written first, and if that fails nothing may change.
-func TestMemoryChangesOnlyAfterLog(t *testing.T) {
+// Nobody may see a change before it is in the log, and if that fails nothing may
+// change.
+func TestChangesAreSeenOnlyAfterLog(t *testing.T) {
 	full := errors.New("disk full")
 	for _, tt := range logTests {
 		if tt.want == nil {
@@ -101,8 +102,9 @@ func TestMemoryChangesOnlyAfterLog(t *testing.T) {
 			}
 			log.err = nil
 			log.onAppend = func() {
-				if !maps.Equal(contents(e), before) {
-					t.Error("memory changed before the log was written")
+				if e.mu.TryLock() {
+					t.Error("other commands can run while the log is written")
+					e.mu.Unlock()
 				}
 			}
 			if err := tt.run(e); err != nil {
