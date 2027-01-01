@@ -7,7 +7,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 0 | Documentation and decisions | Done |
 | 1 | Engine in memory | Done |
 | 2 | Network server | Done |
-| 3 | Persistence and recovery | In progress |
+| 3 | Persistence and recovery | Done |
 | 4 | Expiry and eviction | Not started |
 | 5 | Compaction | Not started |
 | 6 | Hardening and benchmarks | Not started |
@@ -46,7 +46,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 - [x] 3.3 Replay the log at startup
 - [x] 3.4 The three `fsync` settings
 - [x] 3.5 Damaged logs and write failures
-- [ ] 3.6 Crash test
+- [x] 3.6 Crash test
 
 **Done when** the crash test and the every-byte cut test pass.
 **You learn:** write-ahead logging, `fsync`, crash consistency.

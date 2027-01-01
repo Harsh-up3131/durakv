@@ -2,7 +2,7 @@
 
 An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
 
-> **Status: phase 3 of 8 in progress.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. The repeated crash test is next. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+> **Status: phase 3 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Next: expiry and a memory limit. Progress is tracked in the [roadmap](docs/07-roadmap.md).
 
 ## Try it
 
