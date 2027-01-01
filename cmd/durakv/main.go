@@ -19,7 +19,10 @@ import (
 	"github.com/Harsh-up3131/durakv/internal/server"
 )
 
-const shutdownTimeout = 10 * time.Second
+const (
+	shutdownTimeout = 10 * time.Second
+	minCompactSize  = 64 << 20 // smaller logs load quickly anyway
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -91,6 +94,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	cleanup, stopCleanup := context.WithCancel(ctx)
 	defer stopCleanup()
 	go e.RemoveExpiredInBackground(cleanup)
+	go e.CompactAutomatically(cleanup, minCompactSize)
 	srv := server.New(e, cfg)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(l) }()

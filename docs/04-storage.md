@@ -91,18 +91,21 @@ Reads continue to work in both cases.
 
 A counter increased a million times has a million log records but only one useful value. Compaction writes a new log containing only current data.
 
-1. Take the lock, copy the key, value and expiry of every current entry, and start recording new changes in a buffer. Release the lock.
-2. Write the entries to a temporary file and `fsync` it. Clients continue, and changes still go to the old log.
-3. Take the lock, add the buffered changes to the temporary file, and `fsync` it.
-4. Rename the temporary file over the old log, `fsync` the folder, switch to the new file, and release the lock.
+1. Take the lock, copy the key, value and expiry of every entry, and note the current end of the log. Release the lock.
+2. Write the entries to a temporary file, `durakv.aof.compact`. Clients continue, and their changes still go to the old log.
+3. Copy the changes made since step 1 from the old log to the temporary file, and `fsync` it. Repeat until little is left.
+4. Take the lock, copy the last changes, and `fsync` the temporary file.
+5. Rename the temporary file over the old log, `fsync` the folder, switch to the new file, and release the lock.
 
-Step 1 copies the fields, not pointers to live entries, because `INCR` or `EXPIRE` could change an entry while it is being written. Value bytes can be shared instead of copied, as long as the engine always replaces a value and never modifies it in place.
+Step 1 copies the fields, not pointers to live entries, because `INCR` or `EXPIRE` could change an entry while it is being written. Values are shared, not copied, because the engine never modifies one in place. Entries are written least recently used first, so the order of use also survives a restart.
 
-The rename is atomic, so a crash leaves either the complete old log or the complete new one. Flushing the folder makes the rename itself durable before new writes are accepted.
+The rename is atomic, so a crash leaves either the complete old log or the complete new one. Flushing the folder makes the rename itself durable before new writes are accepted. If that flush fails, writes are refused until restart, because a power loss could bring back the old log without them.
 
-Compaction starts when the log is over 64 MiB **and** twice its size after the last compaction, or when a client sends `BGREWRITEAOF`. Only one runs at a time.
+If any earlier step fails, for example because the disk is full, the old log stays in use.
 
-Costs: extra memory for the entry list and buffer, extra disk space for the second file, and two short pauses. The pauses will be measured.
+Compaction starts when the log is over 64 MiB **and** more than twice the size that the current data needs, or when a client sends `BGREWRITEAOF`. This is checked every second, and a minute after a failure. Only one compaction runs at a time.
+
+Costs: extra memory for the entry list, extra disk space for the second file, and two short pauses. In one test with 100,000 keys and about 148,000 writes per second, the pause at the end took 5 to 12 ms, and no request of a test client waited longer than 23 ms.
 
 ## Known limitations
 
