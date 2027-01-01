@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -72,6 +73,28 @@ func TestDataSurvivesRestart(t *testing.T) {
 			session(t, args, get, "$1\r\n3\r\n")
 		})
 	}
+}
+
+func TestRepairFlag(t *testing.T) {
+	const set, get = "*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$1\r\nv\r\n", "*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
+	dir := t.TempDir()
+	args := []string{"--dir", dir}
+	session(t, args, set, "+OK\r\n")
+
+	// Zeros are not a record that was cut off, so they need the flag.
+	f, err := os.OpenFile(filepath.Join(dir, "durakv.aof"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write(make([]byte, 100))
+	f.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := run(ctx, append([]string{"--addr", "127.0.0.1:0"}, args...), io.Discard); err == nil {
+		t.Fatal("started with a damaged log")
+	}
+	session(t, append(args, "--repair"), get, "$1\r\nv\r\n")
+	session(t, args, get, "$1\r\nv\r\n")
 }
 
 func TestRunRejectsBadStart(t *testing.T) {

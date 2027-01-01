@@ -45,7 +45,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 - [x] 3.2 Append before updating memory
 - [x] 3.3 Replay the log at startup
 - [x] 3.4 The three `fsync` settings
-- [ ] 3.5 Damaged logs and write failures
+- [x] 3.5 Damaged logs and write failures
 - [ ] 3.6 Crash test
 
 **Done when** the crash test and the every-byte cut test pass.

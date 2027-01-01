@@ -37,28 +37,43 @@ func ParseFsync(s string) (Fsync, error) {
 	return "", fmt.Errorf("unknown fsync setting %q (use always, everysec or no)", s)
 }
 
-// ErrFailed is returned by Append once the log can no longer be trusted. The
-// cause is written to the program's own log when it happens.
-var ErrFailed = errors.New("cannot save to disk, writes are refused until restart")
+// Errors from Append. Their cause is written to the program's own log.
+var (
+	// ErrNotSaved means the records are not in the log. Later calls may work,
+	// for example once the disk has free space again.
+	ErrNotSaved = errors.New("cannot save to disk, nothing was changed")
+
+	// ErrFailed means the log can no longer be trusted. All later calls fail.
+	ErrFailed = errors.New("cannot save to disk, writes are refused until restart")
+)
 
 var errClosed = errors.New("log is closed")
 
 // file is the part of *os.File that Log uses, so tests can make it fail.
 type file interface {
 	io.Writer
+	Truncate(size int64) error
 	Sync() error
 	Close() error
 }
 
+// Options control how a log is opened and written.
+type Options struct {
+	Fsync  Fsync
+	Repair bool // also remove damage that a crash can't explain, and all after it
+	Logger *slog.Logger
+}
+
 // Log is an open append-only file. It is safe for concurrent use.
 type Log struct {
-	fsync  Fsync
-	logger *slog.Logger
-	file   file
-	lock   io.Closer // keeps other processes out of the folder
+	opts Options
+	file file
+	lock io.Closer // keeps other processes out of the folder
 
 	mu      sync.Mutex // guards the fields below; not held during background syncs
 	buf     []byte
+	size    int64 // end of the last complete record
+	failing bool  // the last write failed but was undone
 	dirty   bool  // written since the last background sync started
 	stopped error // if set, Append returns it: ErrFailed or errClosed
 
@@ -67,9 +82,12 @@ type Log struct {
 }
 
 // Open opens the log in dir, creating the folder and the log if needed, and
-// calls replay with every record in order. It fails if the log is damaged, if
-// replay returns an error, or if another process is using the folder.
-func Open(dir string, fsync Fsync, logger *slog.Logger, replay func(Record) error) (_ *Log, err error) {
+// calls replay with every record in order. It fails if replay returns an error
+// or if another process is using the folder.
+//
+// If a crash cut off the last record, Open moves the remains to a separate file
+// and continues. It fails on any other damage unless opts.Repair is set.
+func Open(dir string, opts Options, replay func(Record) error) (_ *Log, err error) {
 	// The parent must exist, because only the new folder's own entry is synced.
 	if err := os.Mkdir(dir, 0o700); err == nil {
 		if err := syncDir(filepath.Dir(filepath.Clean(dir))); err != nil {
@@ -98,9 +116,15 @@ func Open(dir string, fsync Fsync, logger *slog.Logger, replay func(Record) erro
 			f.Close()
 		}
 	}()
-	err = replayFile(f, replay)
-	if errors.Is(err, errNoHeader) {
-		err = writeHeader(f)
+	size, err := replayFile(f, replay)
+	var damage *damageError
+	switch {
+	case errors.Is(err, errNoHeader):
+		size, err = writeHeader(f)
+	case errors.As(err, &damage) && (damage.atEnd || opts.Repair):
+		err = cutDamage(f, dir, damage, opts.Logger)
+	case damage != nil:
+		err = fmt.Errorf("%w; good data may follow, so nothing was changed (--repair removes everything from there on, after saving a copy)", err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -114,12 +138,12 @@ func Open(dir string, fsync Fsync, logger *slog.Logger, replay func(Record) erro
 	if err := syncDir(dir); err != nil {
 		return nil, err
 	}
-	return newLog(f, lock, fsync, logger), nil
+	return newLog(f, size, lock, opts), nil
 }
 
-func newLog(f file, lock io.Closer, fsync Fsync, logger *slog.Logger) *Log {
-	l := &Log{fsync: fsync, logger: logger, file: f, lock: lock, stop: make(chan struct{})}
-	if fsync == EverySec {
+func newLog(f file, size int64, lock io.Closer, opts Options) *Log {
+	l := &Log{opts: opts, file: f, size: size, lock: lock, stop: make(chan struct{})}
+	if opts.Fsync == EverySec {
 		l.done.Go(l.syncEverySecond)
 	}
 	return l
@@ -128,9 +152,8 @@ func newLog(f file, lock io.Closer, fsync Fsync, logger *slog.Logger) *Log {
 // Append writes records in order, in one write. When it returns nil they
 // survive a crash of this process, and with Always also a loss of power.
 //
-// After an error they may or may not be in the log. If writing or syncing
-// failed, every later Append fails as well: the file may end in half a record,
-// and a failed sync may have lost earlier data.
+// After ErrFailed they may or may not be in the log. After any other error they
+// are not.
 func (l *Log) Append(records ...Record) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -146,9 +169,14 @@ func (l *Log) Append(records ...Record) error {
 	}
 	l.buf = buf
 	if _, err := l.file.Write(buf); err != nil {
-		return l.fail("write", err)
+		return l.undoWrite(err)
 	}
-	if l.fsync == Always {
+	l.size += int64(len(buf))
+	if l.failing {
+		l.failing = false
+		l.opts.Logger.Info("saving to disk works again")
+	}
+	if l.opts.Fsync == Always {
 		if err := l.file.Sync(); err != nil {
 			return l.fail("fsync", err)
 		}
@@ -157,10 +185,26 @@ func (l *Log) Append(records ...Record) error {
 	return nil
 }
 
-// fail refuses all further writes. The caller holds mu.
+// undoWrite removes what a failed write left behind, so the next record does not
+// follow half of this one. The caller holds mu.
+func (l *Log) undoWrite(cause error) error {
+	if err := l.file.Truncate(l.size); err != nil {
+		return l.fail("undo a failed write", errors.Join(cause, err))
+	}
+	// Clients may retry thousands of times a second, so report only the first.
+	if !l.failing {
+		l.failing = true
+		l.opts.Logger.Error("cannot save to disk, refusing changes until it works again", "err", cause)
+	}
+	return ErrNotSaved
+}
+
+// fail refuses all further writes. After a failed sync it is not safe to try
+// again, because the system may already have dropped the data. The caller holds
+// mu.
 func (l *Log) fail(action string, err error) error {
 	l.stopped = ErrFailed
-	l.logger.Error("cannot save to disk, refusing writes until restart", "action", action, "err", err)
+	l.opts.Logger.Error("cannot save to disk, refusing writes until restart", "action", action, "err", err)
 	return ErrFailed
 }
 
@@ -205,33 +249,60 @@ func (l *Log) Close() error {
 	return errors.Join(before, l.file.Sync(), l.file.Close(), l.lock.Close())
 }
 
-func replayFile(f io.Reader, replay func(Record) error) error {
+// replayFile returns the end of the last good record.
+func replayFile(f io.Reader, replay func(Record) error) (int64, error) {
 	r, err := newReader(f)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for {
 		start := r.offset
 		rec, err := r.next()
 		if err == io.EOF {
-			return nil
+			return r.offset, nil
 		}
 		if err != nil {
-			return err
+			return r.offset, err
 		}
 		if err := replay(rec); err != nil {
-			return fmt.Errorf("record at byte %d: %w", start, err)
+			return start, fmt.Errorf("record at byte %d: %w", start, err)
 		}
 	}
 }
 
 // writeHeader starts a log that is empty or ends inside its header.
-func writeHeader(f *os.File) error {
+func writeHeader(f *os.File) (size int64, err error) {
 	if err := f.Truncate(0); err != nil {
+		return 0, err
+	}
+	n, err := f.WriteString(header)
+	return int64(n), err
+}
+
+// cutDamage removes everything from the damaged record on, after saving it to a
+// new file in dir. If the copy can't be saved, the log is not changed.
+func cutDamage(f *os.File, dir string, damage *damageError, logger *slog.Logger) (err error) {
+	info, err := f.Stat()
+	if err != nil {
 		return err
 	}
-	_, err := f.WriteString(header)
-	return err
+	size := info.Size() - damage.offset
+	saved, err := os.CreateTemp(dir, logName+".damaged-*")
+	if err != nil {
+		return fmt.Errorf("%w; cannot save a copy of the damaged part: %w", damage, err)
+	}
+	_, err = io.Copy(saved, io.NewSectionReader(f, damage.offset, size))
+	// The copy must be safe on disk before the original is removed.
+	if err = errors.Join(err, saved.Sync(), saved.Close(), syncDir(dir)); err != nil {
+		os.Remove(saved.Name())
+		return fmt.Errorf("%w; cannot save a copy of the damaged part: %w", damage, err)
+	}
+	if err := f.Truncate(damage.offset); err != nil {
+		return err
+	}
+	logger.Warn("removed a damaged part of the log", "reason", damage.reason, "offset", damage.offset,
+		"bytes", size, "looks_like_crash", damage.atEnd, "copy", saved.Name())
+	return nil
 }
 
 // syncDir makes the creation of files in dir survive a loss of power.

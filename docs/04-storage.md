@@ -72,11 +72,15 @@ Step 3 matters. Suppose a key is set with an expiry, then made permanent with `P
 
 With `--repair`, the last two cases are also cut at the first bad record, after saving the rest. It is a manual choice because valid records may follow.
 
+Anything removed is first saved and flushed to `durakv.aof.damaged-<number>` in the same folder. If that copy can't be made, the log is left alone and DuraKV doesn't start. These copies are never deleted automatically.
+
+`--repair` is meant for one start, not for permanent use. It never touches a file with a wrong header.
+
 **Known ambiguity:** a corrupted length field can make a middle record look like an incomplete last one. Lengths above the limit are treated as corruption, and the side file preserves whatever was cut.
 
 ## Write failures
 
-- **`write()` fails**, for example because the disk is full: cut the file back to the last good record and return an error. If that also fails, refuse all writes.
+- **`write()` fails**, for example because the disk is full: cut the file back to the last good record and return an error. The change was not made, and later writes work again once the problem is gone. If cutting back also fails, refuse all writes until restart.
 - **`fsync()` fails:** refuse all writes until restart. Retrying is unsafe, because the OS may already have dropped the unsaved data.
 
 Reads continue to work in both cases.

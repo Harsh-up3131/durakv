@@ -45,6 +45,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	flags.IntVar(&cfg.MaxClients, "maxclients", cfg.MaxClients, "most clients connected at once")
 	dir := flags.String("dir", "./data", "folder for the log; created if missing")
 	fsync := flags.String("fsync", string(aof.EverySec), "when to force writes onto the disk: always, everysec or no")
+	repair := flags.Bool("repair", false, "if the log is damaged in the middle, save a copy and remove everything from there on")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -61,7 +62,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 
 	e := engine.New()
 	start, records := time.Now(), 0
-	log, err := aof.Open(*dir, policy, cfg.Log, func(r aof.Record) error {
+	log, err := aof.Open(*dir, aof.Options{Fsync: policy, Repair: *repair, Logger: cfg.Log}, func(r aof.Record) error {
 		records++
 		return e.Replay(r)
 	})

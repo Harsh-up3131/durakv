@@ -81,6 +81,7 @@ test/crash/            crash tests against the real binary
 | `--addr` | `127.0.0.1:6379` | Listen address; local only by default |
 | `--dir` | `./data` | Folder for the log; created if missing, but its parent must exist |
 | `--fsync` | `everysec` | `always`, `everysec` or `no` |
+| `--repair` | off | Remove damage in the middle of the log, after saving a copy; see [damaged logs](04-storage.md#damaged-logs) |
 | `--maxmemory` | `0` | Memory limit in bytes; 0 means no limit |
 | `--maxclients` | `1000` | Extra connections are refused |
 
