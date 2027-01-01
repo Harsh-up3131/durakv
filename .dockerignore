@@ -1,0 +1,5 @@
+# Send only what the build needs. Data and secrets never reach the image.
+*
+!go.mod
+!cmd
+!internal

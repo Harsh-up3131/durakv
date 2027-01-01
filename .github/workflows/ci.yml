@@ -40,6 +40,12 @@ jobs:
           node-version: 24
       - run: go build -o bin/ ./cmd/...
       - run: node internal/gateway/browser_test.mjs bin
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: deploy/test.sh
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 10
