@@ -241,10 +241,12 @@ func TestBackgroundRemovesForgottenKeys(t *testing.T) {
 		if e.Len() != 3*n {
 			t.Errorf("%d keys before any expired, want %d", e.Len(), 3*n)
 		}
-		// Sampling may leave up to a quarter for a while, but not forever.
-		time.Sleep(time.Minute)
+		// Sampling is random, so a few keys can stay for a while. Measured over
+		// 300 runs: about 100 are left after 10 seconds, 5 after 30 seconds, and
+		// in 3% of runs one after a minute. Five minutes leaves a wide margin.
+		time.Sleep(5 * time.Minute)
 		if got := e.Len(); got != 2*n {
-			t.Errorf("%d keys a minute later, want %d", got, 2*n)
+			t.Errorf("%d keys five minutes later, want %d", got, 2*n)
 		}
 		cancel()
 		synctest.Wait()
