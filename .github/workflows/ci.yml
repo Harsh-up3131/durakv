@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+# Merges are handled one after another, so "latest" is always the newest. When
+# several wait, only the newest of them runs. Pull requests don't wait.
+concurrency: ${{ github.event_name == 'push' && 'main' || github.run_id }}
 permissions:
   contents: read
 jobs:
@@ -70,7 +73,6 @@ jobs:
     needs: [test, crash, browser, docker, fuzz]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    concurrency: publish # one at a time
     permissions:
       contents: read
       packages: write
