@@ -65,7 +65,7 @@ This is the time from the kill until the new process answers. Starting this way 
 | `--db` | `127.0.0.1:6390` | Where DuraKV listens; keep it local |
 | `--dir` | `./demo-data` | Folder for DuraKV's log |
 | `--durakv` | next to the gateway | The `durakv` program |
-| `--trusted-proxy` | none | Network of the reverse proxy, such as `172.18.0.0/16`. Also `TRUSTED_PROXY` in the environment. |
+| `--trusted-proxy` | none | Network of the reverse proxy, such as `172.18.0.0/16`. Several are separated by commas. Also `TRUSTED_PROXY` in the environment. |
 | `--client-header` | `X-Forwarded-For` | Where that proxy puts the visitor's address. Also `CLIENT_HEADER`. |
 
 ## Protecting the public demo
@@ -102,7 +102,7 @@ Conditions, checked on 1 January 2027:
 | Setting | Value | Why |
 |---|---|---|
 | `PORT` | `8080` | Tells Render where the gateway listens |
-| `TRUSTED_PROXY` | `0.0.0.0/0` | Only Render's proxy can reach the gateway |
+| `TRUSTED_PROXY` | `0.0.0.0/0,::/0` | Only Render's proxy can reach the gateway, over IPv4 or IPv6 |
 | `CLIENT_HEADER` | `CF-Connecting-IP` | The visitor's address, for the rate limit. On Render, `X-Forwarded-For` can be faked. Render doesn't document this, so it is checked after the first deployment. |
 
 ## First deployment
@@ -153,6 +153,7 @@ To check any published image on your own computer: `TAG=<commit> deploy/test.sh`
 - [ ] The page loads over HTTPS and `/health` returns 200
 - [ ] `SET` and `GET` work, and a second browser can't see the key
 - [ ] The crash button works and the data returns
+- [ ] The log says `first request through a proxy` with `trusted=true`, and the cookie is `Secure`
 - [ ] Invented addresses don't get around the rate limit
 - [ ] After a restart in Render's dashboard, the demo comes back by itself
 

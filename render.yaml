@@ -12,6 +12,6 @@ services:
       - key: PORT # where the gateway listens
         value: 8080
       - key: TRUSTED_PROXY # only Render's proxy can reach the gateway
-        value: 0.0.0.0/0
+        value: 0.0.0.0/0,::/0
       - key: CLIENT_HEADER # X-Forwarded-For can be faked there
         value: CF-Connecting-IP

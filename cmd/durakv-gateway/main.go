@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -48,7 +49,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	program := flags.String("durakv", "", "the durakv program (default: next to this program)")
 	dir := flags.String("dir", "./demo-data", "folder for DuraKV's log")
 	// Hosts that run an image often let you set only the environment.
-	proxy := flags.String("trusted-proxy", os.Getenv("TRUSTED_PROXY"), "network of the reverse proxy, such as 172.18.0.0/16; its X-Forwarded headers are believed (or set TRUSTED_PROXY)")
+	proxy := flags.String("trusted-proxy", os.Getenv("TRUSTED_PROXY"), "network of the reverse proxy, such as 172.18.0.0/16, or several with commas; its X-Forwarded headers are believed (or set TRUSTED_PROXY)")
 	flags.StringVar(&cfg.ClientHeader, "client-header", cmp.Or(os.Getenv("CLIENT_HEADER"), "X-Forwarded-For"), "header in which the proxy gives the visitor's address (or set CLIENT_HEADER)")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -57,9 +58,12 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	if *proxy != "" {
-		var err error
-		if cfg.TrustedProxy, err = netip.ParsePrefix(*proxy); err != nil {
-			return fmt.Errorf("--trusted-proxy: %w", err)
+		for network := range strings.SplitSeq(*proxy, ",") {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(network))
+			if err != nil {
+				return fmt.Errorf("--trusted-proxy: %w", err)
+			}
+			cfg.TrustedProxy = append(cfg.TrustedProxy, prefix)
 		}
 	}
 

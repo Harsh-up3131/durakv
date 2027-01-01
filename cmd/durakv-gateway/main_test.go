@@ -32,7 +32,7 @@ func build(t *testing.T) string {
 
 func TestRunStartsAndStopsBoth(t *testing.T) {
 	addr, db := freeAddr(t), freeAddr(t)
-	args := []string{"--addr", addr, "--db", db, "--dir", filepath.Join(t.TempDir(), "data"), "--durakv", build(t), "--trusted-proxy", "172.18.0.0/16"}
+	args := []string{"--addr", addr, "--db", db, "--dir", filepath.Join(t.TempDir(), "data"), "--durakv", build(t), "--trusted-proxy", "172.18.0.0/16, ::/0"}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ended := make(chan error, 1)

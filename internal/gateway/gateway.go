@@ -14,8 +14,10 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Harsh-up3131/durakv/internal/resp"
@@ -39,10 +41,10 @@ var (
 
 // Config holds the settings of a gateway.
 type Config struct {
-	Database     string       // address of DuraKV
-	Process      Process      // the running DuraKV
-	TrustedProxy netip.Prefix // addresses whose X-Forwarded headers are believed; may be empty
-	ClientHeader string       // where the trusted proxy puts the visitor's address; X-Forwarded-For if empty
+	Database     string         // address of DuraKV
+	Process      Process        // the running DuraKV
+	TrustedProxy []netip.Prefix // addresses whose X-Forwarded headers are believed
+	ClientHeader string         // where the trusted proxy puts the visitor's address; X-Forwarded-For if empty
 	Log          *slog.Logger
 }
 
@@ -56,8 +58,11 @@ type gateway struct {
 	cfg     Config
 	db      database
 	limiter *limiter
-	stats   cached[Stats]
-	health  cached[struct{}]
+
+	proxySeen sync.Once
+
+	stats  cached[Stats]
+	health cached[struct{}]
 }
 
 // New returns the handler for the whole site.
@@ -211,10 +216,20 @@ func (g *gateway) visitor(r *http.Request) (addr netip.Addr, https bool) {
 	// limited like any other.
 	remote, _ := netip.ParseAddrPort(r.RemoteAddr)
 	addr = remote.Addr().Unmap()
-	if !g.cfg.TrustedProxy.Contains(addr) {
+	trusted := slices.ContainsFunc(g.cfg.TrustedProxy, func(p netip.Prefix) bool { return p.Contains(addr) })
+	if proto := r.Header.Values("X-Forwarded-Proto"); len(proto) > 0 {
+		// A wrong setting would otherwise go unnoticed: everyone would share
+		// the rate limit of the proxy.
+		g.proxySeen.Do(func() {
+			g.cfg.Log.Info("first request through a proxy", "proxy", addr, "trusted", trusted, "proto", proto)
+		})
+	}
+	if !trusted {
 		return addr, r.TLS != nil
 	}
-	https = r.Header.Get("X-Forwarded-Proto") == "https"
+	// With several proxies this can be a list. A visitor who fakes it only
+	// makes their own cookie stricter.
+	https = strings.Contains(strings.Join(r.Header.Values("X-Forwarded-Proto"), ","), "https")
 	// The proxy adds the address it saw at the end. Anything before that came
 	// from the visitor.
 	if headers := r.Header.Values(cmp.Or(g.cfg.ClientHeader, "X-Forwarded-For")); len(headers) > 0 {
