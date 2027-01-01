@@ -3,6 +3,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -41,6 +42,7 @@ type Config struct {
 	Database     string       // address of DuraKV
 	Process      Process      // the running DuraKV
 	TrustedProxy netip.Prefix // addresses whose X-Forwarded headers are believed; may be empty
+	ClientHeader string       // where the trusted proxy puts the visitor's address; X-Forwarded-For if empty
 	Log          *slog.Logger
 }
 
@@ -215,7 +217,7 @@ func (g *gateway) visitor(r *http.Request) (addr netip.Addr, https bool) {
 	https = r.Header.Get("X-Forwarded-Proto") == "https"
 	// The proxy adds the address it saw at the end. Anything before that came
 	// from the visitor.
-	if headers := r.Header.Values("X-Forwarded-For"); len(headers) > 0 {
+	if headers := r.Header.Values(cmp.Or(g.cfg.ClientHeader, "X-Forwarded-For")); len(headers) > 0 {
 		list := headers[len(headers)-1]
 		last := strings.TrimSpace(list[strings.LastIndexByte(list, ',')+1:])
 		if forwarded, err := netip.ParseAddr(last); err == nil {
