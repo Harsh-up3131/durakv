@@ -71,14 +71,18 @@ func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	}
 	// Runs after Shutdown, when no command can be writing any more.
 	defer func() { err = errors.Join(err, log.Close()) }()
+	expired := e.RemoveExpired()
 	e.LogTo(log)
-	cfg.Log.Info("data loaded", "dir", *dir, "fsync", policy, "records", records, "keys", e.Len(), "took", time.Since(start))
+	cfg.Log.Info("data loaded", "dir", *dir, "fsync", policy, "records", records, "keys", e.Len(), "expired", expired, "took", time.Since(start))
 
 	// Listen only now, so clients never see partly loaded data.
 	l, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
+	cleanup, stopCleanup := context.WithCancel(ctx)
+	defer stopCleanup()
+	go e.RemoveExpiredInBackground(cleanup)
 	srv := server.New(e, cfg)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(l) }()

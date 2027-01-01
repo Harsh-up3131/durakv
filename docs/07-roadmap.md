@@ -8,7 +8,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 1 | Engine in memory | Done |
 | 2 | Network server | Done |
 | 3 | Persistence and recovery | Done |
-| 4 | Expiry and eviction | Not started |
+| 4 | Expiry and eviction | In progress |
 | 5 | Compaction | Not started |
 | 6 | Hardening and benchmarks | Not started |
 | 7 | Web demo | Not started |
@@ -52,8 +52,8 @@ Each phase ends with something that works. A phase is complete only when its **D
 **You learn:** write-ahead logging, `fsync`, crash consistency.
 
 ## Phase 4: Expiry and eviction
-- [ ] 4.1 `EX`, `PX`, `EXPIRE`, `TTL` and `PERSIST`, with a fake clock
-- [ ] 4.2 Background expiry
+- [x] 4.1 `EX`, `PX`, `EXPIRE`, `TTL` and `PERSIST`, with a fake clock
+- [x] 4.2 Background expiry
 - [ ] 4.3 Memory accounting and LRU list
 - [ ] 4.4 Eviction, logged as `DEL`
 

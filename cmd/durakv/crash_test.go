@@ -48,7 +48,7 @@ func TestCrash(t *testing.T) {
 			args := []string{"--addr", "127.0.0.1:0", "--dir", t.TempDir(), "--fsync", fsync}
 			cs := make([]*client, clients)
 			for i := range cs {
-				cs[i] = &client{id: i, data: map[string]string{}}
+				cs[i] = &client{id: i, data: map[string]stored{}}
 			}
 
 			p := startProcess(t, args)
@@ -97,7 +97,7 @@ func sleepUpTo(d time.Duration) { time.Sleep(rand.N(d)) }
 // server confirmed.
 type client struct {
 	id        int
-	data      map[string]string // confirmed
+	data      map[string]stored // confirmed
 	confirmed int               // number of changes
 
 	// pending is the change without a reply when the server was killed. It may
@@ -105,9 +105,15 @@ type client struct {
 	pending *change
 }
 
-type change struct {
-	key     string
+// stored is a value and whether it has an expiry, which is always far away.
+type stored struct {
 	value   string
+	expires bool
+}
+
+type change struct {
+	key string
+	stored
 	deleted bool
 }
 
@@ -122,6 +128,16 @@ func (c *client) next() (args []string, ch change, reply string) {
 	n := rand.IntN(keysPerClient)
 	key := c.key(n)
 	old, exists := c.data[key]
+	switch rand.IntN(10) {
+	case 0:
+		if exists {
+			return []string{"EXPIRE", key, "100000"}, change{key: key, stored: stored{old.value, true}}, ":1"
+		}
+	case 1:
+		if exists && old.expires {
+			return []string{"PERSIST", key}, change{key: key, stored: stored{old.value, false}}, ":1"
+		}
+	}
 	switch {
 	case rand.IntN(5) == 0:
 		reply = ":0"
@@ -130,9 +146,9 @@ func (c *client) next() (args []string, ch change, reply string) {
 		}
 		return []string{"DEL", key}, change{key: key, deleted: true}, reply
 	case n < counters:
-		i, _ := strconv.Atoi(old) // 0 if missing
+		i, _ := strconv.Atoi(old.value) // 0 if missing
 		value := strconv.Itoa(i + 1)
-		return []string{"INCR", key}, change{key: key, value: value}, ":" + value
+		return []string{"INCR", key}, change{key: key, stored: stored{value, old.expires}}, ":" + value
 	default:
 		size := rand.IntN(2000)
 		if rand.IntN(20) == 0 {
@@ -140,7 +156,10 @@ func (c *client) next() (args []string, ch change, reply string) {
 		}
 		// Each value is different, so an old one can't pass for a new one.
 		value := strings.Repeat(strconv.FormatUint(rand.Uint64(), 36), size/10+1)
-		return []string{"SET", key, value}, change{key: key, value: value}, "+OK"
+		if rand.IntN(3) == 0 {
+			return []string{"SET", key, value, "EX", "100000"}, change{key: key, stored: stored{value, true}}, "+OK"
+		}
+		return []string{"SET", key, value}, change{key: key, stored: stored{value, false}}, "+OK"
 	}
 }
 
@@ -172,7 +191,7 @@ func (c *client) apply(ch change) {
 	if ch.deleted {
 		delete(c.data, ch.key)
 	} else {
-		c.data[ch.key] = ch.value
+		c.data[ch.key] = ch.stored
 	}
 }
 
@@ -186,12 +205,12 @@ func verify(t *testing.T, addr string, cs []*client) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
 	r := bufio.NewReader(conn)
-	matches := func(c *client, key, reply string) bool {
-		value, exists := c.data[key]
+	matches := func(c *client, key, reply, ttl string) bool {
+		want, exists := c.data[key]
 		if !exists {
-			return reply == "$-1"
+			return reply == "$-1" && ttl == ":-2"
 		}
-		return reply == "$"+value
+		return reply == "$"+want.value && (ttl != ":-1") == want.expires
 	}
 	total := 0
 	for _, c := range cs {
@@ -201,11 +220,16 @@ func verify(t *testing.T, addr string, cs []*client) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !matches(c, key, reply) && c.pending != nil && c.pending.key == key {
+			ttl, err := call(conn, r, "TTL", key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !matches(c, key, reply, ttl) && c.pending != nil && c.pending.key == key {
 				c.apply(*c.pending) // it was made after all
 			}
-			if !matches(c, key, reply) {
-				t.Errorf("%s: got %.60q (%d bytes), want %.60q (%d bytes)", key, reply, len(reply), c.data[key], len(c.data[key]))
+			if !matches(c, key, reply, ttl) {
+				want := c.data[key]
+				t.Errorf("%s: got %.60q (%d bytes), TTL %s; want %.60q (%d bytes), expires %v", key, reply, len(reply), ttl, want.value, len(want.value), want.expires)
 			}
 		}
 		c.pending = nil

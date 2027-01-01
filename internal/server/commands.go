@@ -1,6 +1,8 @@
 package server
 
 import (
+	"errors"
+	"math"
 	"strings"
 
 	"github.com/Harsh-up3131/durakv/internal/engine"
@@ -39,6 +41,9 @@ var commands = map[string]command{
 	"del":     {1, noLimit, allKeys, del},
 	"exists":  {1, noLimit, allKeys, exists},
 	"incr":    {1, 1, firstKey, incr},
+	"expire":  {2, 2, firstKey, expire},
+	"ttl":     {1, 1, firstKey, ttl},
+	"persist": {1, 1, firstKey, persist},
 }
 
 // dispatch runs one command and writes its reply. args[0] is the name.
@@ -93,38 +98,95 @@ func dbsize(e *engine.Engine, w *resp.Writer, _ []string) {
 
 func set(e *engine.Engine, w *resp.Writer, args []string) {
 	cond := engine.Always
-	for _, opt := range args[2:] {
-		switch strings.ToUpper(opt) {
-		case "NX":
-			if cond == engine.IfExists {
-				w.Error("ERR syntax error")
-				return
-			}
+	var unit, amount string
+	for i := 2; i < len(args); i++ {
+		switch opt := strings.ToUpper(args[i]); {
+		case opt == "NX" && cond != engine.IfExists:
 			cond = engine.IfMissing
-		case "XX":
-			if cond == engine.IfMissing {
-				w.Error("ERR syntax error")
-				return
-			}
+		case opt == "XX" && cond != engine.IfMissing:
 			cond = engine.IfExists
-		case "EX", "PX":
-			// Storing the value without its expiry would be worse than an error.
-			w.Error("ERR expiry is not supported yet")
-			return
+		case (opt == "EX" || opt == "PX") && (unit == "" || unit == opt) && i+1 < len(args):
+			i++
+			unit, amount = opt, args[i]
 		default:
 			w.Error("ERR syntax error")
 			return
 		}
 	}
-	stored, err := e.Set(args[0], args[1], cond)
+
+	var stored bool
+	var err error
+	if unit == "" {
+		stored, err = e.Set(args[0], args[1], cond)
+	} else {
+		var ttl int64
+		if ttl, err = parseTTL(amount, unit == "EX"); err == nil {
+			stored, err = e.SetWithTTL(args[0], args[1], cond, ttl)
+		}
+	}
 	switch {
 	case err != nil:
-		w.Error("ERR " + err.Error())
+		writeError(w, "set", err)
 	case !stored:
 		w.Null()
 	default:
 		w.SimpleString("OK")
 	}
+}
+
+// parseTTL returns a time in milliseconds.
+func parseTTL(s string, seconds bool) (int64, error) {
+	n, err := engine.ParseInt(s)
+	if err != nil || !seconds {
+		return n, err
+	}
+	if n > math.MaxInt64/1000 || n < math.MinInt64/1000 {
+		return 0, engine.ErrInvalidExpiry
+	}
+	return n * 1000, nil
+}
+
+func writeError(w *resp.Writer, name string, err error) {
+	msg := "ERR " + err.Error()
+	if errors.Is(err, engine.ErrInvalidExpiry) {
+		msg += " in '" + name + "' command"
+	}
+	w.Error(msg)
+}
+
+func writeBool(w *resp.Writer, name string, ok bool, err error) {
+	switch {
+	case err != nil:
+		writeError(w, name, err)
+	case ok:
+		w.Integer(1)
+	default:
+		w.Integer(0)
+	}
+}
+
+func expire(e *engine.Engine, w *resp.Writer, args []string) {
+	ttl, err := parseTTL(args[1], true)
+	if err != nil {
+		writeError(w, "expire", err)
+		return
+	}
+	ok, err := e.Expire(args[0], ttl)
+	writeBool(w, "expire", ok, err)
+}
+
+func persist(e *engine.Engine, w *resp.Writer, args []string) {
+	ok, err := e.Persist(args[0])
+	writeBool(w, "persist", ok, err)
+}
+
+func ttl(e *engine.Engine, w *resp.Writer, args []string) {
+	left := e.TTL(args[0])
+	if left >= 0 {
+		// To the nearest second, as in Redis. Written so it can't overflow.
+		left = left/1000 + (left%1000+500)/1000
+	}
+	w.Integer(left)
 }
 
 func get(e *engine.Engine, w *resp.Writer, args []string) {
@@ -139,7 +201,7 @@ func get(e *engine.Engine, w *resp.Writer, args []string) {
 func del(e *engine.Engine, w *resp.Writer, args []string) {
 	n, err := e.Del(args...)
 	if err != nil {
-		w.Error("ERR " + err.Error())
+		writeError(w, "", err)
 		return
 	}
 	w.Integer(int64(n))
@@ -152,7 +214,7 @@ func exists(e *engine.Engine, w *resp.Writer, args []string) {
 func incr(e *engine.Engine, w *resp.Writer, args []string) {
 	n, err := e.Incr(args[0])
 	if err != nil {
-		w.Error("ERR " + err.Error())
+		writeError(w, "", err)
 		return
 	}
 	w.Integer(n)

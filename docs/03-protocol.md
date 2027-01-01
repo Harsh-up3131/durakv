@@ -35,7 +35,7 @@ Because lengths come first, keys and values can hold any bytes, including newlin
 | `EXPIRE key seconds` | 1 if set, 0 if the key is missing |
 | `TTL key` | Seconds left, -1 if no expiry, -2 if missing |
 | `PERSIST key` | 1 if an expiry was removed, otherwise 0 |
-| `DBSIZE` | Number of keys |
+| `DBSIZE` | Number of keys; may briefly include expired keys that are not removed yet |
 | `INFO` | Server statistics as text |
 | `BGREWRITEAOF` | Starts log compaction |
 | `COMMAND` | An empty array; `redis-cli` asks for this when it connects |
@@ -46,7 +46,8 @@ Details to preserve:
 - `INCR` treats a missing key as 0, keeps an existing expiry, and returns an error for non-integers or overflow. As in Redis, only the plain form counts as an integer: `+5`, `007` and `-0` are errors.
 - A key repeated in one command is counted once by `DEL` and every time by `EXISTS`.
 - `NX` sets only if the key is missing; `XX` sets only if it exists.
-- `EXPIRE` with zero or a negative time deletes the key.
+- `EXPIRE` with zero or a negative time deletes the key. `SET` with such a time is an error.
+- `TTL` is rounded to the nearest second, so a key with less than half a second left returns 0.
 
 ## Limits
 
