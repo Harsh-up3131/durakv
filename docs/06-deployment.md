@@ -18,7 +18,20 @@ The gateway is a small Go HTTP server that serves the page and passes safe comma
 | `POST /api/crash` | Kill and restart DuraKV |
 | `GET /health` | 200 when DuraKV answers `PING`, otherwise 503 |
 
-The gateway starts DuraKV as a child process. The crash button sends it `SIGKILL`; the gateway then restarts it and reports the recovery time. This needs no access to Docker and works on any host that runs a container.
+A command is sent as the visitor typed it, and the reply is JSON:
+
+```
+{"command": "SET name \"Hello world\""}
+{"type": "status", "value": "OK"}
+```
+
+- `type` is `status`, `error`, `integer`, `value` or `null`. Spaces separate arguments; use quotes for text with spaces.
+- A command that DuraKV or the demo refuses is a normal reply of type `error`. Other problems have their own status code and a message in `error`: 400 for a bad request, 403 for a request from another website, 413 for one that is too long, 429 for too many, and 503 when DuraKV does not answer.
+- After a 503, a change may or may not be saved.
+- Stats and health are asked from DuraKV at most once a second, however many visitors there are, so they can be a second old.
+- Every command uses a new connection to DuraKV, so none is left over from before a crash.
+
+**Planned (7.3):** the gateway starts DuraKV as a child process. The crash button sends it `SIGKILL`; the gateway then restarts it and reports the recovery time. This needs no access to Docker and works on any host that runs a container.
 
 ## Protecting the public demo
 
@@ -27,13 +40,16 @@ The gateway starts DuraKV as a child process. The crash button sends it `SIGKILL
 | Direct access to the database | DuraKV listens on `127.0.0.1` inside the container; its port is not published |
 | Dangerous commands | Only `SET`, `GET`, `DEL`, `EXISTS`, `TTL` and `EXPIRE` |
 | Visitors seeing each other's data | A random session cookie; the gateway adds it as a key prefix |
+| Other websites using a visitor's session | Requests from other websites are refused |
 | Data piling up | Every `SET` gets an expiry of at most 10 minutes; `EXPIRE` has the same cap |
-| Memory exhaustion | `--maxmemory` of 64 MiB, 256-byte keys, 4 KiB values |
-| Flooding | Rate limit per IP address and overall |
+| Memory exhaustion | `--maxmemory` of 64 MiB, 256-byte keys, 4 KiB values, 10 keys per command |
+| Flooding | 5 commands per second for each IP address (20 at once), and 50 for everyone together (100 at once). An IPv6 `/64` network counts as one address. |
 | Crash button abuse | One crash per minute, shared by all visitors |
 | Script injection | User values are displayed as text, never as HTML |
 
-The gateway trusts the forwarded client address only when the request comes from Caddy. The page tells visitors not to enter personal data.
+Built so far: all of these except the crash limit, the page, and starting DuraKV with the right flags.
+
+The gateway trusts the forwarded client address only when the request comes from Caddy, whose network is set with `--trusted-proxy`. The page tells visitors not to enter personal data.
 
 ## Hosting
 

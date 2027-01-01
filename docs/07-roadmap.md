@@ -11,7 +11,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 4 | Expiry and eviction | Done |
 | 5 | Compaction | Done |
 | 6 | Hardening and benchmarks | Done |
-| 7 | Web demo | Not started |
+| 7 | Web demo | In progress |
 | 8 | Deployment and presentation | Not started |
 
 ## Phase 0: Documentation
@@ -80,8 +80,8 @@ Each phase ends with something that works. A phase is complete only when its **D
 **You learn:** profiling, latency percentiles, honest measurement.
 
 ## Phase 7: Web demo
-- [ ] 7.1 Gateway API with allowed commands and sessions
-- [ ] 7.2 Rate limits and size limits
+- [x] 7.1 Gateway API with allowed commands and sessions
+- [x] 7.2 Rate limits and size limits
 - [ ] 7.3 Process supervisor and crash button
 - [ ] 7.4 Terminal and live stats page
 
