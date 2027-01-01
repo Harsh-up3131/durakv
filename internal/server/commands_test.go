@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Harsh-up3131/durakv/internal/aof"
 	"github.com/Harsh-up3131/durakv/internal/engine"
 	"github.com/Harsh-up3131/durakv/internal/resp"
 )
@@ -72,5 +73,33 @@ func TestDispatch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type brokenLog struct{}
+
+func (brokenLog) Append(...aof.Record) error { return aof.ErrFailed }
+
+func TestFailedLogRefusesWritesButNotReads(t *testing.T) {
+	const refused = "-ERR cannot save to disk, writes are refused until restart\r\n"
+	e := engine.New()
+	e.Set("n", "5", engine.Always)
+	e.LogTo(brokenLog{})
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"SET", "n", "6"}, refused},
+		{[]string{"INCR", "n"}, refused},
+		{[]string{"DEL", "n"}, refused},
+		{[]string{"GET", "n"}, "$1\r\n5\r\n"},
+	} {
+		var sb strings.Builder
+		w := resp.NewWriter(&sb)
+		dispatch(e, w, tt.args)
+		w.Flush()
+		if sb.String() != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.args, sb.String(), tt.want)
+		}
 	}
 }

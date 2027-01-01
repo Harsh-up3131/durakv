@@ -116,11 +116,15 @@ func set(e *engine.Engine, w *resp.Writer, args []string) {
 			return
 		}
 	}
-	if !e.Set(args[0], args[1], cond) {
+	stored, err := e.Set(args[0], args[1], cond)
+	switch {
+	case err != nil:
+		w.Error("ERR " + err.Error())
+	case !stored:
 		w.Null()
-		return
+	default:
+		w.SimpleString("OK")
 	}
-	w.SimpleString("OK")
 }
 
 func get(e *engine.Engine, w *resp.Writer, args []string) {
@@ -133,7 +137,12 @@ func get(e *engine.Engine, w *resp.Writer, args []string) {
 }
 
 func del(e *engine.Engine, w *resp.Writer, args []string) {
-	w.Integer(int64(e.Del(args...)))
+	n, err := e.Del(args...)
+	if err != nil {
+		w.Error("ERR " + err.Error())
+		return
+	}
+	w.Integer(int64(n))
 }
 
 func exists(e *engine.Engine, w *resp.Writer, args []string) {

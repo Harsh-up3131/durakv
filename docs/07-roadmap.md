@@ -42,9 +42,9 @@ Each phase ends with something that works. A phase is complete only when its **D
 
 ## Phase 3: Persistence and recovery
 - [x] 3.1 Encode and decode log records with checksums
-- [ ] 3.2 Append before updating memory
-- [ ] 3.3 Replay the log at startup
-- [ ] 3.4 The three `fsync` settings
+- [x] 3.2 Append before updating memory
+- [x] 3.3 Replay the log at startup
+- [x] 3.4 The three `fsync` settings
 - [ ] 3.5 Damaged logs and write failures
 - [ ] 3.6 Crash test
 
