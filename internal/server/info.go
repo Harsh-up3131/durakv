@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"os"
 	"runtime/metrics"
 	"strings"
 	"sync/atomic"
@@ -61,6 +62,7 @@ func info(s *Server, w *resp.Writer, args []string) {
 		fields []field
 	}{
 		{"Server", []field{
+			{"process_id", os.Getpid()},
 			{"uptime_in_seconds", int64(time.Since(s.stats.started).Seconds())},
 		}},
 		{"Clients", []field{

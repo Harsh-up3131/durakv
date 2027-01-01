@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 const shutdownTimeout = 5 * time.Second
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	context.AfterFunc(ctx, stop) // a second signal ends the program at once
 	err := run(ctx, os.Args[1:], os.Stderr)
 	if errors.Is(err, flag.ErrHelp) {
@@ -34,14 +35,17 @@ func main() {
 	}
 }
 
-// run serves until ctx ends, then shuts down.
+// run starts DuraKV and serves until ctx ends, then stops both.
 func run(ctx context.Context, args []string, stderr io.Writer) error {
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	cfg := gateway.Config{Log: log}
 	flags := flag.NewFlagSet("durakv-gateway", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", "127.0.0.1:8080", "listen address")
-	flags.StringVar(&cfg.Database, "db", "127.0.0.1:6379", "address of DuraKV")
+	// Not a usual port, which may belong to another server on the same machine.
+	flags.StringVar(&cfg.Database, "db", "127.0.0.1:6390", "address where DuraKV will listen; keep it local")
+	program := flags.String("durakv", "", "the durakv program (default: next to this program)")
+	dir := flags.String("dir", "./demo-data", "folder for DuraKV's log")
 	proxy := flags.String("trusted-proxy", "", "network of the reverse proxy, such as 172.18.0.0/16; its X-Forwarded headers are believed")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -56,10 +60,33 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		}
 	}
 
+	if *program == "" {
+		self, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		*program = filepath.Join(filepath.Dir(self), "durakv")
+	}
+	if _, err := os.Stat(*program); err != nil {
+		return fmt.Errorf("can't find DuraKV; build both programs with \"go build -o bin/ ./cmd/...\" or set --durakv: %w", err)
+	}
+
 	l, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
+	defer l.Close()
+	supervisor, err := gateway.StartSupervisor(ctx, gateway.SupervisorConfig{
+		Program: *program, Addr: cfg.Database, Dir: *dir, Stderr: stderr, Log: log,
+	})
+	if ctx.Err() != nil && supervisor == nil {
+		return nil // stopped while starting
+	}
+	if err != nil {
+		return err
+	}
+	defer supervisor.Stop() // after the last request
+	cfg.Process = supervisor
 	srv := &http.Server{
 		Handler:           gateway.New(cfg),
 		ReadHeaderTimeout: 5 * time.Second,

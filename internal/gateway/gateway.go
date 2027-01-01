@@ -3,14 +3,19 @@
 package gateway
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Harsh-up3131/durakv/internal/resp"
 )
@@ -22,6 +27,8 @@ const (
 
 	sessionCookie = "session"
 	sessionBytes  = 16
+
+	restarting = "DuraKV is restarting. Try again in a moment."
 )
 
 var (
@@ -32,8 +39,15 @@ var (
 // Config holds the settings of a gateway.
 type Config struct {
 	Database     string       // address of DuraKV
+	Process      Process      // the running DuraKV
 	TrustedProxy netip.Prefix // addresses whose X-Forwarded headers are believed; may be empty
 	Log          *slog.Logger
+}
+
+// Process is the DuraKV process, as run by a Supervisor.
+type Process interface {
+	Ready() bool
+	Crash(context.Context) (time.Duration, error)
 }
 
 type gateway struct {
@@ -56,6 +70,7 @@ func New(cfg Config) http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/command", g.command)
+	mux.HandleFunc("POST /api/crash", g.crash)
 	mux.HandleFunc("GET /api/stats", g.getStats)
 	mux.HandleFunc("GET /health", g.getHealth)
 	// Other websites must not be able to send commands for a visitor.
@@ -70,9 +85,7 @@ type reply struct {
 
 func (g *gateway) command(w http.ResponseWriter, r *http.Request) {
 	addr, https := g.visitor(r)
-	if !g.limiter.allow(addr) {
-		w.Header().Set("Retry-After", "1")
-		writeProblem(w, http.StatusTooManyRequests, "Too many commands. Wait a moment.")
+	if !g.allow(w, addr) {
 		return
 	}
 	var body struct {
@@ -96,6 +109,9 @@ func (g *gateway) command(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, reply{"error", err.Error()})
 		return
 	}
+	if !g.ready(w) {
+		return
+	}
 	res, err := g.db.do(r.Context(), args...)
 	if err != nil {
 		g.cfg.Log.Warn("command failed", "command", args[0], "err", err)
@@ -103,6 +119,49 @@ func (g *gateway) command(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toJSON(res))
+}
+
+// allow answers the request itself if the visitor sends too many.
+func (g *gateway) allow(w http.ResponseWriter, addr netip.Addr) bool {
+	if g.limiter.allow(addr) {
+		return true
+	}
+	w.Header().Set("Retry-After", "1")
+	writeProblem(w, http.StatusTooManyRequests, "Too many commands. Wait a moment.")
+	return false
+}
+
+// ready answers the request itself if DuraKV is not running.
+func (g *gateway) ready(w http.ResponseWriter) bool {
+	if g.cfg.Process.Ready() {
+		return true
+	}
+	writeProblem(w, http.StatusServiceUnavailable, restarting)
+	return false
+}
+
+// crash kills DuraKV and replies when it is back.
+func (g *gateway) crash(w http.ResponseWriter, r *http.Request) {
+	addr, _ := g.visitor(r)
+	if !g.allow(w, addr) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), recoveryWait)
+	defer cancel()
+	took, err := g.cfg.Process.Crash(ctx)
+	var tooSoon tooSoonError
+	switch {
+	case errors.As(err, &tooSoon):
+		seconds := int(math.Ceil(tooSoon.wait.Seconds()))
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeProblem(w, http.StatusTooManyRequests, fmt.Sprintf("Someone crashed it less than a minute ago. Try again in %d s.", seconds))
+	case errors.Is(err, errNotReady):
+		writeProblem(w, http.StatusServiceUnavailable, restarting)
+	case err != nil:
+		writeProblem(w, http.StatusServiceUnavailable, "DuraKV was killed, and its restart is taking longer than usual.")
+	default:
+		writeJSON(w, http.StatusOK, map[string]float64{"recovery_ms": float64(took.Microseconds()) / 1000})
+	}
 }
 
 func toJSON(r resp.Reply) reply {
@@ -120,6 +179,9 @@ func toJSON(r resp.Reply) reply {
 }
 
 func (g *gateway) getStats(w http.ResponseWriter, _ *http.Request) {
+	if !g.ready(w) {
+		return
+	}
 	s, err := g.stats.load()
 	if err != nil {
 		writeProblem(w, http.StatusServiceUnavailable, "The database did not answer.")
@@ -129,6 +191,9 @@ func (g *gateway) getStats(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (g *gateway) getHealth(w http.ResponseWriter, _ *http.Request) {
+	if !g.ready(w) {
+		return
+	}
 	if _, err := g.health.load(); err != nil {
 		writeProblem(w, http.StatusServiceUnavailable, "The database did not answer.")
 		return
