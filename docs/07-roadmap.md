@@ -10,7 +10,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 3 | Persistence and recovery | Done |
 | 4 | Expiry and eviction | Done |
 | 5 | Compaction | Done |
-| 6 | Hardening and benchmarks | Not started |
+| 6 | Hardening and benchmarks | In progress |
 | 7 | Web demo | Not started |
 | 8 | Deployment and presentation | Not started |
 
@@ -71,7 +71,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 **You learn:** background work, atomic file replacement.
 
 ## Phase 6: Hardening and benchmarks
-- [ ] 6.1 `INFO` statistics and structured logs
+- [x] 6.1 `INFO` statistics and structured logs
 - [ ] 6.2 Run the benchmark plan
 - [ ] 6.3 Profile, fix one real bottleneck, and measure again
 - [ ] 6.4 Publish the results

@@ -87,7 +87,7 @@ func TestDispatch(t *testing.T) {
 			e.Set("n", "5", engine.Always)
 			var sb strings.Builder
 			w := resp.NewWriter(&sb)
-			dispatch(e, w, tt.args)
+			New(e, DefaultConfig()).dispatch(w, tt.args)
 			w.Flush()
 			if sb.String() != tt.want {
 				t.Errorf("got %q, want %q", sb.String(), tt.want)
@@ -104,7 +104,7 @@ func TestDispatch(t *testing.T) {
 type brokenLog struct{}
 
 func (brokenLog) Append(...aof.Record) error                    { return aof.ErrFailed }
-func (brokenLog) Size() int64                                   { return 0 }
+func (brokenLog) Stats() aof.Stats                              { return aof.Stats{Failing: true} }
 func (brokenLog) Compact(func(begin func()) []aof.Record) error { return aof.ErrFailed }
 
 func TestFailedLogRefusesWritesButNotReads(t *testing.T) {
@@ -123,7 +123,7 @@ func TestFailedLogRefusesWritesButNotReads(t *testing.T) {
 	} {
 		var sb strings.Builder
 		w := resp.NewWriter(&sb)
-		dispatch(e, w, tt.args)
+		New(e, DefaultConfig()).dispatch(w, tt.args)
 		w.Flush()
 		if sb.String() != tt.want {
 			t.Errorf("%q: got %q, want %q", tt.args, sb.String(), tt.want)
@@ -139,9 +139,9 @@ func TestTTLIsRoundedToTheNearestSecond(t *testing.T) {
 			e := engine.New()
 			var sb strings.Builder
 			w := resp.NewWriter(&sb)
-			dispatch(e, w, []string{"SET", "k", "v", "PX", ms})
-			dispatch(e, w, []string{"TTL", "k"})
-			dispatch(e, w, []string{"PERSIST", "k"})
+			New(e, DefaultConfig()).dispatch(w, []string{"SET", "k", "v", "PX", ms})
+			New(e, DefaultConfig()).dispatch(w, []string{"TTL", "k"})
+			New(e, DefaultConfig()).dispatch(w, []string{"PERSIST", "k"})
 			w.Flush()
 			if got := sb.String(); got != "+OK\r\n"+want+":1\r\n" {
 				t.Errorf("PX %s: got %q, want TTL %q", ms, got, want)
@@ -155,7 +155,7 @@ func TestValueOverMemoryLimit(t *testing.T) {
 	e.LimitMemory(1000)
 	var sb strings.Builder
 	w := resp.NewWriter(&sb)
-	dispatch(e, w, []string{"SET", "k", strings.Repeat("v", 1000)})
+	New(e, DefaultConfig()).dispatch(w, []string{"SET", "k", strings.Repeat("v", 1000)})
 	w.Flush()
 	if want := "-ERR key and value do not fit in the memory limit\r\n"; sb.String() != want {
 		t.Errorf("got %q, want %q", sb.String(), want)

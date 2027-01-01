@@ -72,13 +72,14 @@ type Log struct {
 	files fileSystem
 	lock  io.Closer // keeps other processes out of the folder
 
-	mu      sync.Mutex // guards the fields below; not held during background syncs
-	file    file       // only Compact replaces it, so Compact may read it without mu
-	buf     []byte
-	size    int64 // end of the last complete record
-	failing bool  // the last write failed but was undone
-	dirty   bool  // written since the last background sync started
-	stopped error // if set, Append returns it: ErrFailed or errClosed
+	mu          sync.Mutex // guards the fields below; not held during background syncs
+	file        file       // only Compact replaces it, so Compact may read it without mu
+	buf         []byte
+	size        int64 // end of the last complete record
+	failing     bool  // the last write failed but was undone
+	dirty       bool  // written since the last background sync started
+	compactions int64
+	stopped     error // if set, Append returns it: ErrFailed or errClosed
 
 	stop chan struct{}  // closed to end the background sync
 	done sync.WaitGroup // the background sync and a running Compact

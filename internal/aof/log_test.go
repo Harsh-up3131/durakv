@@ -345,6 +345,9 @@ func TestFailureStopsAllWrites(t *testing.T) {
 			t.Errorf("next Append = %v, want ErrFailed", err)
 		}
 		f.expect(t, "after the failure")
+		if !l.Stats().Failing {
+			t.Error("Stats do not show the failure")
+		}
 		if err := l.Close(); !errors.Is(err, ErrFailed) {
 			t.Errorf("Close = %v, want ErrFailed", err)
 		}
@@ -393,9 +396,15 @@ func TestFailedWriteIsUndone(t *testing.T) {
 			t.Fatalf("Append = %v, want ErrNotSaved", err)
 		}
 	}
+	if !l.Stats().Failing {
+		t.Error("Stats do not show the failure")
+	}
 	f.fail(nil, nil)
 	if err := l.Append(sample[2:]...); err != nil {
 		t.Fatalf("Append with space again = %v", err)
+	}
+	if l.Stats().Failing {
+		t.Error("Stats still show a failure")
 	}
 	if err := l.Close(); err != nil {
 		t.Errorf("Close = %v", err)

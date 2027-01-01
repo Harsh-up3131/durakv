@@ -2,7 +2,7 @@
 
 An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
 
-> **Status: phase 5 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. Next: statistics and benchmarks. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+> **Status: phase 6 of 8 in progress.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. Next: benchmarks. Progress is tracked in the [roadmap](docs/07-roadmap.md).
 
 ## Try it
 
@@ -13,7 +13,7 @@ go run ./cmd/durakv --addr 127.0.0.1:6380
 redis-cli -p 6380          # in a second terminal
 ```
 
-Working now: `PING`, `ECHO`, `SET` (with `EX`, `PX`, `NX` or `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `EXPIRE`, `TTL`, `PERSIST`, `DBSIZE`, `BGREWRITEAOF`. Data is saved in `./data`; `--fsync always`, `everysec` or `no` sets how safely.
+Working now: `PING`, `ECHO`, `SET` (with `EX`, `PX`, `NX` or `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `EXPIRE`, `TTL`, `PERSIST`, `DBSIZE`, `BGREWRITEAOF`, `INFO`. Data is saved in `./data`; `--fsync always`, `everysec` or `no` sets how safely.
 
 ## Planned features
 

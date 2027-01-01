@@ -53,13 +53,15 @@ type Engine struct {
 
 	maxMemory int64 // limit for used; 0 means none
 
+	hits, misses, expired, evicted int64 // see Stats
+
 	compacting atomic.Bool // not guarded by mu
 }
 
 // Log stores changes so they can be replayed. *aof.Log implements it.
 type Log interface {
 	Append(records ...aof.Record) error
-	Size() int64
+	Stats() aof.Stats
 	Compact(snapshot func(begin func()) []aof.Record) error
 }
 
@@ -67,7 +69,7 @@ type Log interface {
 type noLog struct{}
 
 func (noLog) Append(...aof.Record) error                    { return nil }
-func (noLog) Size() int64                                   { return 0 }
+func (noLog) Stats() aof.Stats                              { return aof.Stats{} }
 func (noLog) Compact(func(begin func()) []aof.Record) error { return nil }
 
 type entry struct {
@@ -91,6 +93,7 @@ func (e *Engine) lookup(key string) (entry, bool) {
 	}
 	if n.expired() {
 		e.remove(key)
+		e.expired++
 		return entry{}, false
 	}
 	return n.entry, true
@@ -191,7 +194,10 @@ func (e *Engine) Get(key string) (value string, ok bool) {
 
 	ent, ok := e.lookup(key)
 	if ok {
+		e.hits++
 		e.usage.touch(e.data[key])
+	} else {
+		e.misses++
 	}
 	return ent.value, ok
 }
@@ -279,4 +285,30 @@ func (e *Engine) Len() int {
 	defer e.mu.Unlock()
 
 	return len(e.data)
+}
+
+// Stats describes the engine at one moment. Counts start at zero when the
+// program starts.
+type Stats struct {
+	Keys, Expiring        int   // all keys, and those with an expiry
+	MemoryUsed, MaxMemory int64 // estimated, in bytes
+	Hits, Misses          int64 // results of Get
+	Expired, Evicted      int64 // keys removed for these reasons
+	Compacting            bool
+	Log                   aof.Stats
+}
+
+// Stats returns the current statistics.
+func (e *Engine) Stats() Stats {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return Stats{
+		Keys: len(e.data), Expiring: len(e.expiring),
+		MemoryUsed: e.used, MaxMemory: e.maxMemory,
+		Hits: e.hits, Misses: e.misses,
+		Expired: e.expired, Evicted: e.evicted,
+		Compacting: e.compacting.Load(),
+		Log:        e.log.Stats(),
+	}
 }
