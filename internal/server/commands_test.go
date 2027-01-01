@@ -146,3 +146,15 @@ func TestTTLIsRoundedToTheNearestSecond(t *testing.T) {
 		}
 	})
 }
+
+func TestValueOverMemoryLimit(t *testing.T) {
+	e := engine.New()
+	e.LimitMemory(1000)
+	var sb strings.Builder
+	w := resp.NewWriter(&sb)
+	dispatch(e, w, []string{"SET", "k", strings.Repeat("v", 1000)})
+	w.Flush()
+	if want := "-ERR key and value do not fit in the memory limit\r\n"; sb.String() != want {
+		t.Errorf("got %q, want %q", sb.String(), want)
+	}
+}

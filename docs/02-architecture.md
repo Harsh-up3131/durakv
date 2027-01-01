@@ -27,9 +27,9 @@ The engine and parser can each be tested without a network. The gateway is a nor
 1. The connection's goroutine reads bytes, and the parser returns `["SET", "name", "Harsh"]`.
 2. The server checks the arguments and calls the engine.
 3. The engine takes its lock.
-4. If memory is short, it logs and removes the least recently used keys.
-5. It appends the record to the log. In `always` mode it also waits for the disk.
-6. It updates the map and the LRU list, then releases the lock.
+4. If memory is short, it picks the least recently used keys to evict.
+5. It appends the evictions and the new record to the log in one write. In `always` mode it also waits for the disk.
+6. It removes the evicted keys, updates the map and the LRU list, then releases the lock.
 7. The client receives `+OK`.
 
 If step 5 fails, the map is not changed and the client gets an error. The write is then unconfirmed, and may still appear after a restart; see [write failures](04-storage.md#write-failures).
@@ -54,7 +54,15 @@ The cost is that in `always` mode a slow disk makes every client wait. This will
 | Doubly linked list of entries | LRU order | O(1) move and remove |
 | Expiry time on each entry | TTL | O(1) check |
 
-An entry holds its key, value, expiry time and list links. Memory use is an estimate: key length + value length + a fixed overhead per entry.
+An entry holds its key, value, expiry time and list links. Memory use is an estimate: key length + value length + 128 bytes per key, and 48 more if it has an expiry. A test keeps this within 20% of real use.
+
+## Memory limit
+
+When a change would take the estimate over `--maxmemory`, the least recently used keys are evicted first. The key being changed is never evicted. A key and value that could not fit even in an empty store are refused with an error.
+
+- `GET`, `SET`, `INCR`, `EXPIRE` and `PERSIST` count as using a key. `EXISTS` and `TTL` don't, as in Redis.
+- **The limit covers the data, not the whole process.** Go lets garbage build up before it cleans, so plan for two to three times the limit. In one test, a 64 MiB limit gave a process of 146 MB.
+- While the log is replayed at startup, memory can go over the limit, because expired keys are kept until the end.
 
 ## Expiry
 
@@ -81,7 +89,7 @@ internal/gateway/      HTTP API, limits, supervisor, static page
 | `--dir` | `./data` | Folder for the log; created if missing, but its parent must exist |
 | `--fsync` | `everysec` | `always`, `everysec` or `no` |
 | `--repair` | off | Remove damage in the middle of the log, after saving a copy; see [damaged logs](04-storage.md#damaged-logs) |
-| `--maxmemory` | `0` | Memory limit in bytes; 0 means no limit |
+| `--maxmemory` | `0` | Limit for the estimated size of the data in bytes; 0 means no limit |
 | `--maxclients` | `1000` | Extra connections are refused |
 
 ## Shutdown

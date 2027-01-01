@@ -87,15 +87,12 @@ func (e *Engine) Persist(key string) (bool, error) {
 }
 
 func (e *Engine) setExpiry(key string, ent entry, expireAt int64) error {
-	if err := e.log.Append(aof.Record{Op: aof.OpExpire, Key: key, ExpireAt: expireAt}); err != nil {
-		return err
-	}
 	ent.expireAt = expireAt
-	e.store(key, ent)
-	return nil
+	return e.put(aof.Record{Op: aof.OpExpire, Key: key, ExpireAt: expireAt}, ent)
 }
 
-// TTL returns how many milliseconds key has left, NoExpiry or NoKey.
+// TTL returns how many milliseconds key has left, NoExpiry or NoKey. As in
+// Redis, this does not count as using the key.
 func (e *Engine) TTL(key string) int64 {
 	e.mu.Lock()
 	defer e.mu.Unlock()
