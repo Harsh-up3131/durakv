@@ -18,6 +18,7 @@ Each entry records what was chosen, what was rejected and what it costs. If a de
 | D10 | One free VM for everything | Accepted |
 | D11 | Copy changes made during compaction from the old log | Accepted |
 | D12 | Start compaction based on the size of the data | Accepted |
+| D13 | Save waiting commands in one write | Accepted |
 
 ## D1: Go
 - **Rejected:** Rust and C++ (more control, but a longer learning curve); Node.js and Python (quicker to start, but less control over memory and parallel work).
@@ -38,7 +39,7 @@ Each entry records what was chosen, what was rejected and what it costs. If a de
 - **Rejected:** a read-write lock (`GET` updates LRU order, so it isn't a pure read); splitting the data into shards (faster on many cores, but complicates log order and memory limits).
 - **Why:** it is easy to reason about, and it keeps log order equal to the order of changes.
 - **Cost:** commands run one at a time, and `always` mode holds the lock during `fsync`.
-- **Revisit if:** profiling in phase 6 shows the lock is the main bottleneck.
+- **Revisited in phase 6:** profiling showed that the lock was the main bottleneck for writes. [D13](#d13-save-waiting-commands-in-one-write) keeps the lock but uses it for many commands at once.
 
 ## D5: Custom binary log with checksums
 - **Rejected:** logging raw RESP commands, as the Redis append-only file does (easy to read, but has no per-record checksum); using SQLite (hides what this project is meant to teach).
@@ -81,3 +82,9 @@ Added in phase 5. It replaces "twice the size after the last compaction".
 - **Rejected:** comparing with the size after the last compaction. That number is lost at a restart, and is wrong after many keys are deleted.
 - **Why:** the engine already counts the bytes of its data, so it knows exactly how small the log could be.
 - **Cost:** none that we know of.
+
+## D13: Save waiting commands in one write
+Added in phase 6, after [measuring](05-testing.md#the-bottleneck-that-was-fixed).
+- **Rejected:** releasing the lock before the changes are saved, and delaying only the replies. Other clients could then read a value that is lost in a crash, and a failed write could not be undone. Splitting the data into shards would not reduce the number of disk flushes.
+- **Why:** commands that arrive during a write wait anyway. One of them now runs all of them and logs the changes together. The lock is held until they are saved, so nobody sees a change that isn't.
+- **Cost:** memory changes before the log does, so a failed write must be undone exactly. Reads still wait while a batch is saved, which takes milliseconds with `always`.

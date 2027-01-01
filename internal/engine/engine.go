@@ -35,9 +35,11 @@ const (
 // bytes: a stored value can be handed out without copying it, and no caller can
 // change it afterwards.
 //
-// Every change is written to the log before it is made in memory. If the log
-// returns an error, memory is not changed.
+// Nobody sees a change before it is in the log. If the log returns an error, the
+// data is as it was before. See batch.go.
 type Engine struct {
+	queue queue // commands that change data, waiting for their turn
+
 	// mu guards the fields below. It is held for the whole of each command,
 	// including the log write, so the log has the changes in the order they
 	// were made.
@@ -54,6 +56,12 @@ type Engine struct {
 	maxMemory int64 // limit for used; 0 means none
 
 	hits, misses, expired, evicted int64 // see Stats
+
+	// For the current batch.
+	changes     []aof.Record
+	changeBytes int
+	undo        []step
+	recording   bool // store and remove add to undo
 
 	compacting atomic.Bool // not guarded by mu
 }
@@ -102,32 +110,47 @@ func (e *Engine) lookup(key string) (entry, bool) {
 // store sets the entry under key and makes it the most recently used. It
 // neither logs nor evicts; put does.
 func (e *Engine) store(key string, ent entry) {
-	if n, ok := e.data[key]; ok {
-		e.used -= cost(key, n.entry)
-		n.entry = ent
-		e.usage.touch(n)
+	n, ok := e.data[key]
+	if ok {
+		e.remember(step{n, n.entry, n.newer})
+		e.unlink(n)
 	} else {
-		n := &node{key: key, entry: ent}
-		e.data[key] = n
-		e.usage.add(n)
+		n = &node{key: key}
+		e.remember(step{n: n})
 	}
-	e.used += cost(key, ent)
-	if ent.expireAt != 0 {
-		e.expiring[key] = struct{}{}
-	} else {
-		delete(e.expiring, key)
-	}
+	n.entry = ent
+	e.link(n, &e.usage.root)
 }
 
 func (e *Engine) remove(key string) {
-	n, ok := e.data[key]
-	if !ok {
-		return
+	if n, ok := e.data[key]; ok {
+		e.remember(step{n, n.entry, n.newer})
+		e.unlink(n)
 	}
-	e.used -= cost(key, n.entry)
+}
+
+func (e *Engine) remember(s step) {
+	if e.recording {
+		e.undo = append(e.undo, s)
+	}
+}
+
+// link adds n to everything that follows data, next to newer in the order of
+// use. unlink is the reverse.
+func (e *Engine) link(n, newer *node) {
+	e.data[n.key] = n
+	e.usage.insert(n, newer)
+	e.used += cost(n.key, n.entry)
+	if n.expireAt != 0 {
+		e.expiring[n.key] = struct{}{}
+	}
+}
+
+func (e *Engine) unlink(n *node) {
+	delete(e.data, n.key)
 	e.usage.remove(n)
-	delete(e.data, key)
-	delete(e.expiring, key)
+	e.used -= cost(n.key, n.entry)
+	delete(e.expiring, n.key)
 }
 
 // LogTo makes the engine write all further changes to log.
@@ -168,18 +191,16 @@ func (e *Engine) Set(key, value string, cond Condition) (bool, error) {
 	return e.set(key, entry{value: value}, cond)
 }
 
-func (e *Engine) set(key string, ent entry, cond Condition) (bool, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	_, exists := e.lookup(key)
-	if (cond == IfMissing && exists) || (cond == IfExists && !exists) {
-		return false, nil
-	}
-	if err := e.put(setRecord(key, ent), ent); err != nil {
-		return false, err
-	}
-	return true, nil
+func (e *Engine) set(key string, ent entry, cond Condition) (stored bool, err error) {
+	err = e.write(func() error {
+		_, exists := e.lookup(key)
+		stored = cond == Always || (cond == IfExists) == exists
+		if !stored {
+			return nil
+		}
+		return e.put(setRecord(key, ent), ent)
+	})
+	return stored && err == nil, err
 }
 
 func setRecord(key string, ent entry) aof.Record {
@@ -204,28 +225,22 @@ func (e *Engine) Get(key string) (value string, ok bool) {
 
 // Del removes keys and returns how many were removed. A key given twice is
 // removed, and counted, once. On error no key is removed.
-func (e *Engine) Del(keys ...string) (int, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	var records []aof.Record
-	seen := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		if _, ok := e.lookup(key); ok && !seen[key] {
-			seen[key] = true
-			records = append(records, aof.Record{Op: aof.OpDel, Key: key})
+func (e *Engine) Del(keys ...string) (removed int, err error) {
+	err = e.write(func() error {
+		removed = 0
+		for _, key := range keys {
+			if _, ok := e.lookup(key); ok {
+				e.logChange(aof.Record{Op: aof.OpDel, Key: key})
+				e.remove(key)
+				removed++
+			}
 		}
-	}
-	if len(records) == 0 {
-		return 0, nil
-	}
-	if err := e.log.Append(records...); err != nil {
+		return nil
+	})
+	if err != nil {
 		return 0, err
 	}
-	for _, r := range records {
-		e.remove(r.Key)
-	}
-	return len(records), nil
+	return removed, nil
 }
 
 // Exists returns how many of the keys exist. As in Redis, a key given twice is
@@ -245,24 +260,24 @@ func (e *Engine) Exists(keys ...string) int {
 
 // Incr adds 1 to the integer under key and returns the result. A missing key
 // counts as 0, and an existing expiry is kept. On error the value is unchanged.
-func (e *Engine) Incr(key string) (int64, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	ent, exists := e.lookup(key)
-	var n int64
-	if exists {
-		var err error
-		if n, err = ParseInt(ent.value); err != nil {
-			return 0, err
+func (e *Engine) Incr(key string) (n int64, err error) {
+	err = e.write(func() error {
+		ent, exists := e.lookup(key)
+		n = 0
+		if exists {
+			var err error
+			if n, err = ParseInt(ent.value); err != nil {
+				return err
+			}
 		}
-	}
-	if n == math.MaxInt64 {
-		return 0, ErrOverflow
-	}
-	n++
-	ent.value = strconv.FormatInt(n, 10)
-	if err := e.put(setRecord(key, ent), ent); err != nil {
+		if n == math.MaxInt64 {
+			return ErrOverflow
+		}
+		n++
+		ent.value = strconv.FormatInt(n, 10)
+		return e.put(setRecord(key, ent), ent)
+	})
+	if err != nil {
 		return 0, err
 	}
 	return n, nil

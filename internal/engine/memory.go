@@ -45,9 +45,10 @@ func (u *usage) init() {
 	u.root.newer, u.root.older = &u.root, &u.root
 }
 
-// add puts n in the list as the most recently used.
-func (u *usage) add(n *node) {
-	n.newer, n.older = &u.root, u.root.older
+// insert puts n in the list as the next older node after newer. After root, n is
+// the most recently used.
+func (u *usage) insert(n, newer *node) {
+	n.newer, n.older = newer, newer.older
 	n.newer.older, n.older.newer = n, n
 }
 
@@ -58,7 +59,7 @@ func (u *usage) remove(n *node) {
 
 func (u *usage) touch(n *node) {
 	u.remove(n)
-	u.add(n)
+	u.insert(n, &u.root)
 }
 
 // victims returns the least recently used nodes that must go so that memory use
@@ -81,7 +82,7 @@ func (e *Engine) victims(extra int64, keep *node) []*node {
 }
 
 // put logs change and stores its result, ent, evicting other keys first if
-// needed. The evictions and the change are logged in one write.
+// needed. It is part of a request.
 func (e *Engine) put(change aof.Record, ent entry) error {
 	key := change.Key
 	extra := cost(key, ent)
@@ -93,10 +94,11 @@ func (e *Engine) put(change aof.Record, ent entry) error {
 		extra -= cost(key, old.entry)
 	}
 	victims := e.victims(extra, old)
-	if err := e.log.Append(append(evictions(victims), change)...); err != nil {
-		return err
+	for _, r := range evictions(victims) {
+		e.logChange(r)
 	}
 	e.evict(victims)
+	e.logChange(change)
 	e.store(key, ent)
 	return nil
 }

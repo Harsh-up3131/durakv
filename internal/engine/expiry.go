@@ -54,36 +54,33 @@ func (e *Engine) Expire(key string, ttl int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	ent, ok := e.lookup(key)
-	if !ok {
-		return false, nil
-	}
-	if ttl <= 0 {
-		if err := e.log.Append(aof.Record{Op: aof.OpDel, Key: key}); err != nil {
-			return false, err
+	var found bool
+	err = e.write(func() error {
+		var ent entry
+		if ent, found = e.lookup(key); !found {
+			return nil
 		}
-		e.remove(key)
-		return true, nil
-	}
-	return true, e.setExpiry(key, ent, expireAt)
+		if ttl <= 0 {
+			e.logChange(aof.Record{Op: aof.OpDel, Key: key})
+			e.remove(key)
+			return nil
+		}
+		return e.setExpiry(key, ent, expireAt)
+	})
+	return found && err == nil, err
 }
 
 // Persist removes the expiry of key. It returns false if there was none.
 func (e *Engine) Persist(key string) (bool, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	ent, ok := e.lookup(key)
-	if !ok || ent.expireAt == 0 {
-		return false, nil
-	}
-	if err := e.setExpiry(key, ent, 0); err != nil {
-		return false, err
-	}
-	return true, nil
+	var found bool
+	err := e.write(func() error {
+		ent, ok := e.lookup(key)
+		if found = ok && ent.expireAt != 0; !found {
+			return nil
+		}
+		return e.setExpiry(key, ent, 0)
+	})
+	return found && err == nil, err
 }
 
 func (e *Engine) setExpiry(key string, ent entry, expireAt int64) error {

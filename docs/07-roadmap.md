@@ -10,7 +10,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 3 | Persistence and recovery | Done |
 | 4 | Expiry and eviction | Done |
 | 5 | Compaction | Done |
-| 6 | Hardening and benchmarks | In progress |
+| 6 | Hardening and benchmarks | Done |
 | 7 | Web demo | Not started |
 | 8 | Deployment and presentation | Not started |
 
@@ -72,9 +72,9 @@ Each phase ends with something that works. A phase is complete only when its **D
 
 ## Phase 6: Hardening and benchmarks
 - [x] 6.1 `INFO` statistics and structured logs
-- [ ] 6.2 Run the benchmark plan
-- [ ] 6.3 Profile, fix one real bottleneck, and measure again
-- [ ] 6.4 Publish the results
+- [x] 6.2 Run the benchmark plan
+- [x] 6.3 Profile, fix one real bottleneck, and measure again
+- [x] 6.4 Publish the results
 
 **Done when** the results section has numbers anyone can reproduce.
 **You learn:** profiling, latency percentiles, honest measurement.
@@ -100,4 +100,4 @@ Each phase ends with something that works. A phase is complete only when its **D
 
 ## After version 1
 
-Replication to a second server, group commit for faster `always` mode, snapshots for faster recovery.
+Replication to a second server, snapshots for faster recovery.
