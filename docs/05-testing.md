@@ -9,6 +9,7 @@
 | Fuzzing | Random bytes never crash the RESP parser or log reader, and no random command gets past the rules of the web demo |
 | Model | Random operations give the same results as a simple reference map |
 | Integration | A real client gets correct replies over TCP |
+| Browser | The page works in a real Chrome, and text from visitors never runs as a script |
 | Crash | Confirmed writes survive `SIGKILL` |
 
 Time-based tests use a fake clock instead of sleeping, so they are fast and repeatable.
@@ -27,6 +28,16 @@ go test -race -run TestCrash ./cmd/durakv -crash.rounds 40
 ```
 
 A write in progress at the kill may or may not be present; both are correct because it was never confirmed.
+
+### Browser test
+
+Needs Chrome and Node 22 or later, and no packages. It uses its own browser profile and data folder.
+
+```
+go build -o bin/ ./cmd/... && node internal/gateway/browser_test.mjs bin
+```
+
+It types commands, tries to inject a script, crashes the server and checks that the keys are back.
 
 ### Compaction test
 
