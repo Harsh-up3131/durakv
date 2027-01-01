@@ -23,10 +23,13 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        target: [FuzzReadCommand, FuzzRoundTrip]
+        include:
+          - { package: resp, target: FuzzReadCommand }
+          - { package: resp, target: FuzzRoundTrip }
+          - { package: aof, target: FuzzReader }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 15s -fuzzminimizetime 1x ./internal/resp
+      - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 15s -fuzzminimizetime 1x ./internal/${{ matrix.package }}

@@ -7,7 +7,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 0 | Documentation and decisions | Done |
 | 1 | Engine in memory | Done |
 | 2 | Network server | Done |
-| 3 | Persistence and recovery | Not started |
+| 3 | Persistence and recovery | In progress |
 | 4 | Expiry and eviction | Not started |
 | 5 | Compaction | Not started |
 | 6 | Hardening and benchmarks | Not started |
@@ -41,7 +41,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 **You learn:** TCP streams, protocol design, buffering.
 
 ## Phase 3: Persistence and recovery
-- [ ] 3.1 Encode and decode log records with checksums
+- [x] 3.1 Encode and decode log records with checksums
 - [ ] 3.2 Append before updating memory
 - [ ] 3.3 Replay the log at startup
 - [ ] 3.4 The three `fsync` settings
