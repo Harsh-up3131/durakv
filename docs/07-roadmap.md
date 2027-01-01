@@ -12,7 +12,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 5 | Compaction | Done |
 | 6 | Hardening and benchmarks | Done |
 | 7 | Web demo | Done |
-| 8 | Deployment and presentation | In progress |
+| 8 | Deployment and presentation | Done |
 
 ## Phase 0: Documentation
 - [x] 0.1 Write the design documents
