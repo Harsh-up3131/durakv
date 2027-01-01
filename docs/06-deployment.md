@@ -89,6 +89,20 @@ The gateway trusts the forwarded client address only when the request comes from
 internet ──443──► Caddy (HTTPS) ──► gateway + DuraKV ──► volume on persistent disk
 ```
 
+The image holds only the two programs, 14 MB in all, with no shell or packages. They don't run as root and can write only to the volume. The files are [Dockerfile](../Dockerfile), [compose.yaml](../deploy/compose.yaml) and [Caddyfile](../deploy/Caddyfile).
+
+- **Only Caddy has public ports.** It gets and renews the HTTPS certificate by itself.
+- **The Docker network has a fixed address range,** because the gateway must know whose `X-Forwarded` headers to believe.
+- **Memory is limited** to 400 MB for the gateway with DuraKV, and 200 MB for Caddy. With a full store of 64 MiB, DuraKV's container used about 150 MB.
+
+To try it on your own computer (the browser warns about the certificate, which is not a real one):
+
+```
+DOMAIN=localhost docker compose -f deploy/compose.yaml up --build
+```
+
+To stop it, use the same command with `down` instead of `up --build`; adding `-v` also deletes the data. `deploy/test.sh` starts a separate copy, checks it from outside and removes it again. CI runs it too.
+
 Free tier conditions, checked on 1 January 2027. **Check again before creating anything:** [Google Cloud free tier](https://docs.cloud.google.com/free).
 
 - Machine type `e2-micro`, in `us-west1`, `us-central1` or `us-east1`
@@ -104,12 +118,12 @@ Free tier conditions, checked on 1 January 2027. **Check again before creating a
 2. Allow ports 80 and 443 from anywhere, and SSH only from trusted addresses with keys.
 3. Install Docker and enable automatic security updates.
 4. Point a free subdomain (such as DuckDNS) at the VM.
-5. Copy the Compose file and Caddyfile, then run `docker compose up -d`.
+5. Copy the Compose file and Caddyfile into one folder, with a `.env` file that sets `DOMAIN`. Then run `docker compose up -d`.
 6. Run the checks below.
 
 ## Releasing
 
-GitHub Actions runs the tests, builds the image and publishes it to GitHub Container Registry. The VM only downloads it, because 1 GB of memory is tight for building Go code.
+**Planned (8.2).** GitHub Actions runs the tests, builds the image and publishes it to GitHub Container Registry. The VM only downloads it, because 1 GB of memory is tight for building Go code.
 
 ```
 docker compose pull && docker compose up -d

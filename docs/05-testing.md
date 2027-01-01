@@ -10,6 +10,7 @@
 | Model | Random operations give the same results as a simple reference map |
 | Integration | A real client gets correct replies over TCP |
 | Browser | The page works in a real Chrome, and text from visitors never runs as a script |
+| Docker | The whole demo works over HTTPS, and keeps its data when the containers are killed or replaced |
 | Crash | Confirmed writes survive `SIGKILL` |
 
 Time-based tests use a fake clock instead of sleeping, so they are fast and repeatable.
