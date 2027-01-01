@@ -69,6 +69,7 @@ func New(cfg Config) http.Handler {
 		health:  cached[struct{}]{get: db.ping},
 	}
 	mux := http.NewServeMux()
+	addPage(mux)
 	mux.HandleFunc("POST /api/command", g.command)
 	mux.HandleFunc("POST /api/crash", g.crash)
 	mux.HandleFunc("GET /api/stats", g.getStats)

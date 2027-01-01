@@ -31,6 +31,14 @@ A command is sent as the visitor typed it, and the reply is JSON:
 - Stats and health are asked from DuraKV at most once a second, however many visitors there are, so they can be a second old.
 - Every command uses a new connection to DuraKV, so none is left over from before a crash.
 
+### Page
+
+Plain HTML, CSS and JavaScript, built into the gateway program. It loads nothing from other websites.
+
+- **The terminal** shows replies as `redis-cli` does. It sends one command at a time, so replies stay in order.
+- **The printed log** shows the visitor's own changes since the page was opened. It is a simplified picture, not the real file, and says so.
+- **Around a crash** the page reads the visitor's last 4 keys before and after, and reports whether they are the same.
+
 ### Crash button
 
 The gateway starts DuraKV as a child process. `POST /api/crash` sends it `SIGKILL`, starts it again and replies when the data is loaded:
@@ -69,9 +77,7 @@ This is the time from the kill until the new process answers. Starting this way 
 | Memory exhaustion | `--maxmemory` of 64 MiB, 256-byte keys, 4 KiB values, 10 keys per command |
 | Flooding | 5 commands per second for each IP address (20 at once), and 50 for everyone together (100 at once). An IPv6 `/64` network counts as one address. |
 | Crash button abuse | One crash per minute, shared by all visitors |
-| Script injection | User values are displayed as text, never as HTML |
-
-Built so far: everything except the page.
+| Script injection | User values are displayed as text, never as HTML. A content security policy also makes the browser refuse other scripts and any HTML made from text. |
 
 The gateway trusts the forwarded client address only when the request comes from Caddy, whose network is set with `--trusted-proxy`. The page tells visitors not to enter personal data.
 
