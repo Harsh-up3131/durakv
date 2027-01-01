@@ -65,7 +65,8 @@ This is the time from the kill until the new process answers. Starting this way 
 | `--db` | `127.0.0.1:6390` | Where DuraKV listens; keep it local |
 | `--dir` | `./demo-data` | Folder for DuraKV's log |
 | `--durakv` | next to the gateway | The `durakv` program |
-| `--trusted-proxy` | none | Network of the reverse proxy, such as `172.18.0.0/16` |
+| `--trusted-proxy` | none | Network of the reverse proxy, such as `172.18.0.0/16`. Also `TRUSTED_PROXY` in the environment. |
+| `--client-header` | `X-Forwarded-For` | Where that proxy puts the visitor's address. Also `CLIENT_HEADER`. |
 
 ## Protecting the public demo
 
@@ -81,15 +82,40 @@ This is the time from the kill until the new process answers. Starting this way 
 | Crash button abuse | One crash per minute, shared by all visitors |
 | Script injection | User values are displayed as text, never as HTML. A content security policy also makes the browser refuse other scripts and any HTML made from text. |
 
-The gateway trusts the forwarded client address only when the request comes from Caddy, whose network is set with `--trusted-proxy`. The page tells visitors not to enter personal data.
+The gateway trusts the forwarded client address only when the request comes from the proxy, whose network is set with `--trusted-proxy`. The page tells visitors not to enter personal data.
 
 ## Hosting
 
-**Google Cloud e2-micro**, one VM running Docker Compose with two containers:
+**[Render's free plan](https://render.com/docs/free)**, which runs our published image and provides HTTPS and an address:
 
 ```
-internet ──443──► Caddy (HTTPS) ──► gateway + DuraKV ──► volume on persistent disk
+internet ──443──► Render (HTTPS) ──► gateway + DuraKV
 ```
+
+Conditions, checked on 1 January 2027:
+
+- **It can't cost anything without a payment card.** When the free hours or traffic of a month run out, Render suspends the service until the next month. With a card it may charge instead, so **don't add one.**
+- **It sleeps after 15 minutes without visitors.** The next visitor waits about a minute.
+- **There is no permanent disk.** The crash button still works, because only the DuraKV process ends. When Render itself restarts or wakes the service, all keys are gone. They would expire within 10 minutes anyway.
+- It has 512 MB of memory and a tenth of a processor.
+
+| Setting | Value | Why |
+|---|---|---|
+| `PORT` | `8080` | Tells Render where the gateway listens |
+| `TRUSTED_PROXY` | `0.0.0.0/0` | Only Render's proxy can reach the gateway |
+| `CLIENT_HEADER` | `CF-Connecting-IP` | The visitor's address, for the rate limit. On Render, `X-Forwarded-For` can be faked. Render doesn't document this, so it is checked after the first deployment. |
+
+## First deployment
+
+1. Create an account at [render.com](https://render.com), without a payment card.
+2. Open [this link](https://render.com/deploy?repo=https://github.com/Harsh-up3131/durakv). Render reads the settings from [render.yaml](../render.yaml). Check that the plan is **Free** and confirm.
+3. Run the checks below.
+
+If Render asks for a card in step 2, choose **New > Web Service > Existing image** instead. Enter `ghcr.io/harsh-up3131/durakv:latest`, the plan **Free**, the three settings above and the health check path `/health`.
+
+## Your own server
+
+The demo also runs on any server with Docker, where [Caddy](https://caddyserver.com) provides HTTPS and the data survives a restart.
 
 The image holds only the two programs, 14 MB in all, with no shell or packages. They don't run as root and can write only to the volume. The files are [Dockerfile](../Dockerfile), [compose.yaml](../deploy/compose.yaml) and [Caddyfile](../deploy/Caddyfile).
 
@@ -105,23 +131,7 @@ DOMAIN=localhost docker compose -f deploy/compose.yaml up --build
 
 To stop it, use the same command with `down` instead of `up --build`; adding `-v` also deletes the data. `deploy/test.sh` starts a separate copy, checks it from outside and removes it again. CI runs it too.
 
-Free tier conditions, checked on 1 January 2027. **Check again before creating anything:** [Google Cloud free tier](https://docs.cloud.google.com/free).
-
-- Machine type `e2-micro`, in `us-west1`, `us-central1` or `us-east1`
-- Standard persistent disk, 30 GB or less
-- 1 GB of outbound traffic a month
-- Billing alert at $1. It warns but does not stop charges.
-
-**Fallback:** [Render's free service](https://render.com/docs/free) sleeps after 15 idle minutes and has no persistent disk. The crash button would still work, since it restarts only the DuraKV process, but data would be lost whenever Render restarts the service.
-
-## First deployment
-
-1. Recheck the free tier, create the VM and set the billing alert.
-2. Allow ports 80 and 443 from anywhere, and SSH only from trusted addresses with keys.
-3. Install Docker and enable automatic security updates.
-4. Point a free subdomain (such as DuckDNS) at the VM.
-5. Copy the Compose file and Caddyfile into one folder, with a `.env` file that sets `DOMAIN`. Then run `docker compose up -d`.
-6. Run the checks below.
+For a real domain: copy the Compose file and Caddyfile into one folder on the server, with a `.env` file that sets `DOMAIN`. Open ports 80 and 443, then run `docker compose up -d`. To update, run `docker compose pull && docker compose up -d`.
 
 ## Releasing
 
@@ -132,13 +142,9 @@ After each merge, GitHub Actions:
 3. downloads it without an account, and checks it with `deploy/test.sh`,
 4. marks it as `latest` if it passed.
 
-The VM only downloads the image, because 1 GB of memory is tight for building Go code. This is done by hand, so nothing goes online without a decision:
+**To update the demo,** choose **Manual Deploy** in Render's dashboard. Nothing goes online without a decision.
 
-```
-docker compose pull && docker compose up -d
-```
-
-**Rollback:** set `TAG=<commit>` in the `.env` file and run the same command. Remove the line to return to `latest`. If a release changes the log format, the older version may not read the new file. Demo data is temporary, so the volume can be cleared in that case.
+**Rollback:** in Render's settings, change the image's tag from `latest` to the commit that worked. On your own server, set `TAG=<commit>` in the `.env` file. If a release changes the log format, the older version may not read the new file. Demo data is temporary, so it can be deleted in that case.
 
 To check any published image on your own computer: `TAG=<commit> deploy/test.sh`.
 
@@ -147,11 +153,10 @@ To check any published image on your own computer: `TAG=<commit> deploy/test.sh`
 - [ ] The page loads over HTTPS and `/health` returns 200
 - [ ] `SET` and `GET` work, and a second browser can't see the key
 - [ ] The crash button works and the data returns
-- [ ] Port 6379 is closed from outside
-- [ ] After a VM reboot, the demo comes back by itself
+- [ ] Invented addresses don't get around the rate limit
+- [ ] After a restart in Render's dashboard, the demo comes back by itself
 
 ## Operations
 
-- `restart: unless-stopped` restarts containers after crashes and reboots.
-- A free uptime monitor checks `/health` and sends an email on failure.
-- Docker log rotation prevents logs from filling the disk.
+- Render restarts the service when `/health` fails for a minute, and shows the logs.
+- On your own server, `restart: unless-stopped` does this, and Docker log rotation prevents logs from filling the disk.

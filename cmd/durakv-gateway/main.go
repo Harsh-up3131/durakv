@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -46,7 +47,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	flags.StringVar(&cfg.Database, "db", "127.0.0.1:6390", "address where DuraKV will listen; keep it local")
 	program := flags.String("durakv", "", "the durakv program (default: next to this program)")
 	dir := flags.String("dir", "./demo-data", "folder for DuraKV's log")
-	proxy := flags.String("trusted-proxy", "", "network of the reverse proxy, such as 172.18.0.0/16; its X-Forwarded headers are believed")
+	// Hosts that run an image often let you set only the environment.
+	proxy := flags.String("trusted-proxy", os.Getenv("TRUSTED_PROXY"), "network of the reverse proxy, such as 172.18.0.0/16; its X-Forwarded headers are believed (or set TRUSTED_PROXY)")
+	flags.StringVar(&cfg.ClientHeader, "client-header", cmp.Or(os.Getenv("CLIENT_HEADER"), "X-Forwarded-For"), "header in which the proxy gives the visitor's address (or set CLIENT_HEADER)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}

@@ -241,6 +241,19 @@ func TestVisitorAddress(t *testing.T) {
 			t.Errorf("%s %q: got %s, want %s", tt.remote, tt.forwarded, got, tt.want)
 		}
 	}
+	// With another header, X-Forwarded-For means nothing.
+	g.cfg.ClientHeader = "CF-Connecting-IP"
+	other := httptest.NewRequest("GET", "/", nil)
+	other.RemoteAddr = "10.0.0.1:5"
+	other.Header.Set("X-Forwarded-For", "6.6.6.6")
+	if got, _ := g.visitor(other); got.String() != "10.0.0.1" {
+		t.Errorf("other header missing: got %s, want the proxy", got)
+	}
+	other.Header.Set("CF-Connecting-IP", "2.2.2.2")
+	if got, _ := g.visitor(other); got.String() != "2.2.2.2" {
+		t.Errorf("other header: got %s, want 2.2.2.2", got)
+	}
+
 	// Without a trusted proxy, nobody is believed.
 	r := httptest.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "10.0.0.1:5"
