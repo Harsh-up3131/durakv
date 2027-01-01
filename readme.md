@@ -2,7 +2,9 @@
 
 An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
 
-> **Status: phase 7 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. The web demo runs locally, with a terminal, live stats and a crash button. Next: putting it online. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+**[Try the live demo](https://durakv.onrender.com)**: save something, crash the server and watch your data come back. After a quiet time it needs about a minute to wake up.
+
+> **Status: phase 7 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. The web demo is online. Next: monitoring and a final readme. Progress is tracked in the [roadmap](docs/07-roadmap.md).
 
 ## Try it
 
