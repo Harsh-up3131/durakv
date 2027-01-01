@@ -15,11 +15,16 @@ Time-based tests use a fake clock instead of sleeping, so they are fast and repe
 
 ### Crash test
 
-1. Start the real binary with an empty folder.
-2. Several clients write unique keys and remember each write **confirmed by the server**.
+1. Start the real server, as a separate process, with an empty folder.
+2. Several clients change their own keys with `SET`, `INCR` and `DEL`, and remember each change **confirmed by the server**.
 3. Send `SIGKILL` at a random moment.
-4. Restart, then check that every confirmed write is present and correct.
-5. Repeat many times, including during compaction.
+4. In some rounds, restart and kill it again while it loads the data.
+5. Restart, then check every key: confirmed changes are present, deleted keys stay deleted, and there are no extra keys.
+6. Repeat many times for each `--fsync` setting. Compaction will be added in phase 5.
+
+```
+go test -race -run TestCrash ./cmd/durakv -crash.rounds 40
+```
 
 A write in progress at the kill may or may not be present; both are correct because it was never confirmed.
 

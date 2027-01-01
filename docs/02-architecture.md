@@ -64,14 +64,13 @@ An entry holds its key, value, expiry time and list links. Memory use is an esti
 ## Planned layout
 
 ```
-cmd/durakv/            server entry point
+cmd/durakv/            server entry point, and the crash test
 cmd/durakv-gateway/    web demo entry point
 internal/resp/         protocol parser and writer
 internal/engine/       map, expiry, LRU
 internal/aof/          log, recovery, compaction
 internal/server/       TCP connections and command dispatch
 internal/gateway/      HTTP API, limits, supervisor, static page
-test/crash/            crash tests against the real binary
 ```
 
 ## Configuration
