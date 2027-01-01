@@ -13,6 +13,7 @@ The gateway is a small Go HTTP server that serves the page and passes safe comma
 | Endpoint | Purpose |
 |---|---|
 | `GET /` | The page |
+| `GET /manual` | Every feature, with commands to try |
 | `POST /api/command` | Run one allowed command |
 | `GET /api/stats` | Current stats; polled every 2 seconds while the tab is visible |
 | `POST /api/crash` | Kill and restart DuraKV |
@@ -37,6 +38,7 @@ Plain HTML, CSS and JavaScript, built into the gateway program together with two
 
 - **The console** shows replies as `redis-cli` does. It sends one command at a time, so replies stay in order.
 - **The log** shows the visitor's own changes since the page was opened. Its line breaks where the server was killed. It is a simplified picture, not the real file, and says so.
+- **The manual** can put a command in the console, but only the visitor can run it. Tests run every console command in it, and check that no command or setting is missing. Its terminal commands are not tested automatically.
 - **Around a crash** the page reads the visitor's last 4 keys before and after, and reports whether they are the same.
 
 ### Crash button
