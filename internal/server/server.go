@@ -38,6 +38,7 @@ func DefaultConfig() Config {
 type Server struct {
 	engine *engine.Engine
 	cfg    Config
+	stats  stats
 
 	// closing is only set while holding mu, so no connection can be added once
 	// Shutdown has started. Connections read it without the lock.
@@ -51,7 +52,9 @@ type Server struct {
 
 // New returns a Server for e.
 func New(e *engine.Engine, cfg Config) *Server {
-	return &Server{engine: e, cfg: cfg, conns: make(map[*conn]struct{})}
+	s := &Server{engine: e, cfg: cfg, conns: make(map[*conn]struct{})}
+	s.stats.started = time.Now()
+	return s
 }
 
 // Serve accepts connections on l until Shutdown is called, then returns nil. It
@@ -65,6 +68,9 @@ func (s *Server) Serve(l net.Listener) error {
 	if closing {
 		return nil
 	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go s.stats.measureRate(stop)
 
 	const maxDelay = time.Second
 	delay := 5 * time.Millisecond
@@ -92,11 +98,13 @@ func (s *Server) Serve(l net.Listener) error {
 		c := &conn{Conn: nc, server: s}
 		c.w = resp.NewWriter(c)
 		if !s.add(c) {
+			s.stats.rejected.Add(1)
 			c.w.Error("ERR max number of clients reached")
 			c.w.Flush() // fits in the empty socket buffer, so it can't block
 			nc.Close()
 			continue
 		}
+		s.stats.connections.Add(1)
 		go func() {
 			defer s.remove(c)
 			defer nc.Close()
@@ -191,7 +199,7 @@ func (c *conn) serve() {
 		if err != nil {
 			return // earlier replies were already sent by Read
 		}
-		dispatch(c.server.engine, c.w, args)
+		c.server.dispatch(c.w, args)
 	}
 	c.sayGoodbye()
 }

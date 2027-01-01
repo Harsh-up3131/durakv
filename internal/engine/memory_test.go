@@ -364,3 +364,32 @@ func TestMemoryEstimate(t *testing.T) {
 		}
 	}
 }
+
+func TestStats(t *testing.T) {
+	withClock(t, func(t *testing.T) {
+		e, log := limited(t, room(4)+expiryOverhead)
+		log.size = 123
+		e.Set("a", "v", Always)
+		e.Set("b", "v", Always)
+		e.Get("a")
+		e.Get("a")
+		e.Get("x")
+		e.Exists("a", "x") // not counted
+		e.SetWithTTL("t", "v", Always, 1000)
+		e.SetWithTTL("u", "v", Always, 1000) // evicts b
+		time.Sleep(time.Second)
+		e.Get("t") // expired: also a miss
+		e.Get("a") // leaves u as the least recently used
+		e.Set("c", "v", Always)
+		e.Set("d", "v", Always)
+		e.Set("e", "v", Always) // u is expired, so it is not an eviction
+		want := Stats{
+			Keys: 4, MemoryUsed: room(4), MaxMemory: room(4) + expiryOverhead,
+			Hits: 3, Misses: 2, Expired: 2, Evicted: 1,
+			Log: aof.Stats{Size: 123},
+		}
+		if got := e.Stats(); got != want {
+			t.Errorf("got  %+v\nwant %+v", got, want)
+		}
+	})
+}

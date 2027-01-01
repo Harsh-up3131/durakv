@@ -28,7 +28,7 @@ const (
 type command struct {
 	min, max int
 	keys     keys
-	run      func(e *engine.Engine, w *resp.Writer, args []string)
+	run      func(s *Server, w *resp.Writer, args []string)
 }
 
 var commands = map[string]command{
@@ -46,10 +46,12 @@ var commands = map[string]command{
 	"persist": {1, 1, firstKey, persist},
 
 	"bgrewriteaof": {0, 0, noKeys, bgrewriteaof},
+	"info":         {0, 1, noKeys, info},
 }
 
 // dispatch runs one command and writes its reply. args[0] is the name.
-func dispatch(e *engine.Engine, w *resp.Writer, args []string) {
+func (s *Server) dispatch(w *resp.Writer, args []string) {
+	s.stats.commands.Add(1)
 	name, args := args[0], args[1:]
 	cmd, ok := commands[strings.ToLower(name)]
 	if !ok {
@@ -73,10 +75,10 @@ func dispatch(e *engine.Engine, w *resp.Writer, args []string) {
 			return
 		}
 	}
-	cmd.run(e, w, args)
+	cmd.run(s, w, args)
 }
 
-func ping(_ *engine.Engine, w *resp.Writer, args []string) {
+func ping(_ *Server, w *resp.Writer, args []string) {
 	if len(args) == 0 {
 		w.SimpleString("PONG")
 		return
@@ -84,29 +86,29 @@ func ping(_ *engine.Engine, w *resp.Writer, args []string) {
 	w.Bulk(args[0])
 }
 
-func echo(_ *engine.Engine, w *resp.Writer, args []string) {
+func echo(_ *Server, w *resp.Writer, args []string) {
 	w.Bulk(args[0])
 }
 
 // commandInfo satisfies redis-cli, which asks for command details when it
 // connects.
-func commandInfo(_ *engine.Engine, w *resp.Writer, _ []string) {
+func commandInfo(_ *Server, w *resp.Writer, _ []string) {
 	w.Array(0)
 }
 
-func bgrewriteaof(e *engine.Engine, w *resp.Writer, _ []string) {
-	if err := e.StartCompaction(); err != nil {
+func bgrewriteaof(s *Server, w *resp.Writer, _ []string) {
+	if err := s.engine.StartCompaction(); err != nil {
 		writeError(w, "", err)
 		return
 	}
 	w.SimpleString("Background append only file rewriting started")
 }
 
-func dbsize(e *engine.Engine, w *resp.Writer, _ []string) {
-	w.Integer(int64(e.Len()))
+func dbsize(s *Server, w *resp.Writer, _ []string) {
+	w.Integer(int64(s.engine.Len()))
 }
 
-func set(e *engine.Engine, w *resp.Writer, args []string) {
+func set(s *Server, w *resp.Writer, args []string) {
 	cond := engine.Always
 	var unit, amount string
 	for i := 2; i < len(args); i++ {
@@ -127,11 +129,11 @@ func set(e *engine.Engine, w *resp.Writer, args []string) {
 	var stored bool
 	var err error
 	if unit == "" {
-		stored, err = e.Set(args[0], args[1], cond)
+		stored, err = s.engine.Set(args[0], args[1], cond)
 	} else {
 		var ttl int64
 		if ttl, err = parseTTL(amount, unit == "EX"); err == nil {
-			stored, err = e.SetWithTTL(args[0], args[1], cond, ttl)
+			stored, err = s.engine.SetWithTTL(args[0], args[1], cond, ttl)
 		}
 	}
 	switch {
@@ -175,23 +177,23 @@ func writeBool(w *resp.Writer, name string, ok bool, err error) {
 	}
 }
 
-func expire(e *engine.Engine, w *resp.Writer, args []string) {
+func expire(s *Server, w *resp.Writer, args []string) {
 	ttl, err := parseTTL(args[1], true)
 	if err != nil {
 		writeError(w, "expire", err)
 		return
 	}
-	ok, err := e.Expire(args[0], ttl)
+	ok, err := s.engine.Expire(args[0], ttl)
 	writeBool(w, "expire", ok, err)
 }
 
-func persist(e *engine.Engine, w *resp.Writer, args []string) {
-	ok, err := e.Persist(args[0])
+func persist(s *Server, w *resp.Writer, args []string) {
+	ok, err := s.engine.Persist(args[0])
 	writeBool(w, "persist", ok, err)
 }
 
-func ttl(e *engine.Engine, w *resp.Writer, args []string) {
-	left := e.TTL(args[0])
+func ttl(s *Server, w *resp.Writer, args []string) {
+	left := s.engine.TTL(args[0])
 	if left >= 0 {
 		// To the nearest second, as in Redis. Written so it can't overflow.
 		left = left/1000 + (left%1000+500)/1000
@@ -199,8 +201,8 @@ func ttl(e *engine.Engine, w *resp.Writer, args []string) {
 	w.Integer(left)
 }
 
-func get(e *engine.Engine, w *resp.Writer, args []string) {
-	value, ok := e.Get(args[0])
+func get(s *Server, w *resp.Writer, args []string) {
+	value, ok := s.engine.Get(args[0])
 	if !ok {
 		w.Null()
 		return
@@ -208,8 +210,8 @@ func get(e *engine.Engine, w *resp.Writer, args []string) {
 	w.Bulk(value)
 }
 
-func del(e *engine.Engine, w *resp.Writer, args []string) {
-	n, err := e.Del(args...)
+func del(s *Server, w *resp.Writer, args []string) {
+	n, err := s.engine.Del(args...)
 	if err != nil {
 		writeError(w, "", err)
 		return
@@ -217,12 +219,12 @@ func del(e *engine.Engine, w *resp.Writer, args []string) {
 	w.Integer(int64(n))
 }
 
-func exists(e *engine.Engine, w *resp.Writer, args []string) {
-	w.Integer(int64(e.Exists(args...)))
+func exists(s *Server, w *resp.Writer, args []string) {
+	w.Integer(int64(s.engine.Exists(args...)))
 }
 
-func incr(e *engine.Engine, w *resp.Writer, args []string) {
-	n, err := e.Incr(args[0])
+func incr(s *Server, w *resp.Writer, args []string) {
+	n, err := s.engine.Incr(args[0])
 	if err != nil {
 		writeError(w, "", err)
 		return

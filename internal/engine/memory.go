@@ -96,11 +96,20 @@ func (e *Engine) put(change aof.Record, ent entry) error {
 	if err := e.log.Append(append(evictions(victims), change)...); err != nil {
 		return err
 	}
-	for _, n := range victims {
-		e.remove(n.key)
-	}
+	e.evict(victims)
 	e.store(key, ent)
 	return nil
+}
+
+func (e *Engine) evict(victims []*node) {
+	for _, n := range victims {
+		if n.expired() {
+			e.expired++
+		} else {
+			e.evicted++
+		}
+		e.remove(n.key)
+	}
 }
 
 // evictions returns the log records for removing victims. Expired keys need
@@ -133,9 +142,7 @@ func (e *Engine) LimitMemory(limit int64) (evicted int, err error) {
 				return evicted, err
 			}
 		}
-		for _, n := range now {
-			e.remove(n.key)
-		}
+		e.evict(now)
 		evicted += len(now)
 		victims = victims[len(now):]
 	}

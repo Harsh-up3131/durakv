@@ -158,6 +158,7 @@ func (e *Engine) checkExpiring(n int) (checked, removed int) {
 		checked++
 		if e.data[key].expired() {
 			e.remove(key)
+			e.expired++
 			removed++
 		}
 	}

@@ -98,6 +98,9 @@ func TestCompact(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(dir, logName)); err != nil || info.Size() != l.Size() || info.Size() > before/50 {
 		t.Errorf("file has %d bytes, Size is %d, was %d; %v", info.Size(), l.Size(), before, err)
 	}
+	if got := l.Stats(); got.Compactions != 2 || got.Size != l.Size() {
+		t.Errorf("Stats = %+v", got)
+	}
 	expectNoTemporaryFile(t, dir)
 	l.Close()
 	l, got := mustOpen(t, dir)

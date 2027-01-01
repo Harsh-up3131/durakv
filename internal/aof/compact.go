@@ -32,6 +32,20 @@ var realFiles = fileSystem{
 	syncDir: syncDir,
 }
 
+// Stats describes the log at one moment.
+type Stats struct {
+	Size        int64 // in bytes
+	Compactions int64 // finished since Open
+	Failing     bool  // the last change could not be saved
+}
+
+// Stats returns the current statistics.
+func (l *Log) Stats() Stats {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return Stats{Size: l.size, Compactions: l.compactions, Failing: l.failing || l.stopped == ErrFailed}
+}
+
 // Size returns the size of the log in bytes.
 func (l *Log) Size() int64 {
 	l.mu.Lock()
@@ -133,6 +147,7 @@ func (l *Log) Compact(snapshot func(begin func()) []Record) (err error) {
 		// made from now on. So there must not be any.
 		return l.fail("fsync the folder after compaction", err)
 	}
+	l.compactions++
 	l.opts.Logger.Info("log compacted", "before", before, "after", size,
 		"took", time.Since(started), "paused", time.Since(paused))
 	return nil

@@ -131,7 +131,7 @@ type countingLog struct {
 	size, compactions atomic.Int64
 }
 
-func (l *countingLog) Size() int64 { return l.size.Load() }
+func (l *countingLog) Stats() aof.Stats { return aof.Stats{Size: l.size.Load()} }
 
 func (l *countingLog) Compact(func(func()) []aof.Record) error {
 	l.compactions.Add(1)

@@ -86,6 +86,6 @@ func (e *Engine) shouldCompact(minSize int64) bool {
 	// What the current data would take in the log: as used, but with the
 	// overhead of a record instead of the overhead in memory.
 	needed := e.used - int64(len(e.data))*(overhead-aof.RecordSize) - int64(len(e.expiring))*expiryOverhead
-	size := e.log.Size()
+	size := e.log.Stats().Size
 	return size > minSize && size > 2*needed
 }

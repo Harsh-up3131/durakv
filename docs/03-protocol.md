@@ -36,7 +36,7 @@ Because lengths come first, keys and values can hold any bytes, including newlin
 | `TTL key` | Seconds left, -1 if no expiry, -2 if missing |
 | `PERSIST key` | 1 if an expiry was removed, otherwise 0 |
 | `DBSIZE` | Number of keys; may briefly include expired keys that are not removed yet |
-| `INFO` | Server statistics as text |
+| `INFO [section]` | Server statistics as text; see [statistics](#statistics) |
 | `BGREWRITEAOF` | Starts log compaction |
 | `COMMAND` | An empty array; `redis-cli` asks for this when it connects |
 
@@ -48,6 +48,21 @@ Details to preserve:
 - `NX` sets only if the key is missing; `XX` sets only if it exists.
 - `EXPIRE` with zero or a negative time deletes the key. `SET` with such a time is an error.
 - `TTL` is rounded to the nearest second, so a key with less than half a second left returns 0.
+
+## Statistics
+
+`INFO` uses the format of Redis, and its names where the meaning is the same, so `redis-cli --stat` works. Counts start at zero when the server starts.
+
+| Name | Meaning |
+|---|---|
+| `connected_clients`, `rejected_connections` | Clients now, and refused because of `--maxclients` |
+| `used_memory` | Estimated memory for the data; this is what `--maxmemory` limits |
+| `process_memory` | Memory that Go holds for the whole program |
+| `aof_current_size`, `aof_rewrites` | Size of the log in bytes, and finished compactions |
+| `aof_last_write_status` | `err` while changes can't be saved, otherwise `ok`. **Worth an alert.** |
+| `instantaneous_ops_per_sec` | Commands in the last full second |
+| `keyspace_hits`, `keyspace_misses` | `GET`s that found a value or didn't. Redis counts other reads too. |
+| `expired_keys`, `evicted_keys` | Keys removed because of their expiry or the memory limit |
 
 ## Limits
 
