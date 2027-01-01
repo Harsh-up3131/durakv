@@ -2,7 +2,7 @@
 
 An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
 
-> **Status: phase 6 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. The API of the web demo works; its crash button and page come next. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+> **Status: phase 6 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. The API of the web demo works, including its crash button; the page comes next. Progress is tracked in the [roadmap](docs/07-roadmap.md).
 
 ## Try it
 
@@ -15,11 +15,18 @@ redis-cli -p 6380          # in a second terminal
 
 Working now: `PING`, `ECHO`, `SET` (with `EX`, `PX`, `NX` or `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `EXPIRE`, `TTL`, `PERSIST`, `DBSIZE`, `BGREWRITEAOF`, `INFO`. Data is saved in `./data`; `--fsync always`, `everysec` or `no` sets how safely.
 
-To try the web demo's API as well, keep DuraKV running and use:
+To try the web demo's API, build both programs. The gateway starts its own DuraKV:
 
 ```
-go run ./cmd/durakv-gateway --db 127.0.0.1:6380
+go build -o bin/ ./cmd/...
+bin/durakv-gateway
+```
+
+Then, in a second terminal, save something, crash the server and read it back:
+
+```
 curl -b /tmp/jar -c /tmp/jar 127.0.0.1:8080/api/command -d '{"command": "SET name DuraKV"}'
+curl -X POST 127.0.0.1:8080/api/crash
 curl -b /tmp/jar -c /tmp/jar 127.0.0.1:8080/api/command -d '{"command": "GET name"}'
 ```
 

@@ -31,7 +31,31 @@ A command is sent as the visitor typed it, and the reply is JSON:
 - Stats and health are asked from DuraKV at most once a second, however many visitors there are, so they can be a second old.
 - Every command uses a new connection to DuraKV, so none is left over from before a crash.
 
-**Planned (7.3):** the gateway starts DuraKV as a child process. The crash button sends it `SIGKILL`; the gateway then restarts it and reports the recovery time. This needs no access to Docker and works on any host that runs a container.
+### Crash button
+
+The gateway starts DuraKV as a child process. `POST /api/crash` sends it `SIGKILL`, starts it again and replies when the data is loaded:
+
+```
+{"recovery_ms": 14.263}
+```
+
+This is the time from the kill until the new process answers. Starting this way needs no access to Docker and works on any host that runs a container.
+
+- **A second crash within a minute** gets a 429 that says how long to wait. The minute is shared by all visitors.
+- **If DuraKV ends by itself,** it is restarted too, after a pause that grows from 0.1 to 5 seconds while it keeps failing. Until it is back, `/health` returns 503.
+- **Who answers is checked** by comparing the process ID in `INFO` with the child's. Another server on the same port is never used by mistake.
+- **On `SIGTERM` or `Ctrl+C`** the gateway first finishes its requests and then stops DuraKV cleanly.
+- **If the gateway itself is killed with `SIGKILL`,** DuraKV keeps running and must be stopped by hand before the next start. In a container this can't happen, because all its processes end together.
+
+### Flags
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--addr` | `127.0.0.1:8080` | Where the website listens |
+| `--db` | `127.0.0.1:6390` | Where DuraKV listens; keep it local |
+| `--dir` | `./demo-data` | Folder for DuraKV's log |
+| `--durakv` | next to the gateway | The `durakv` program |
+| `--trusted-proxy` | none | Network of the reverse proxy, such as `172.18.0.0/16` |
 
 ## Protecting the public demo
 
@@ -47,7 +71,7 @@ A command is sent as the visitor typed it, and the reply is JSON:
 | Crash button abuse | One crash per minute, shared by all visitors |
 | Script injection | User values are displayed as text, never as HTML |
 
-Built so far: all of these except the crash limit, the page, and starting DuraKV with the right flags.
+Built so far: everything except the page.
 
 The gateway trusts the forwarded client address only when the request comes from Caddy, whose network is set with `--trusted-proxy`. The page tells visitors not to enter personal data.
 

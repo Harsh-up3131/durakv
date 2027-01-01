@@ -40,8 +40,23 @@ func startDatabase(t *testing.T) (*engine.Engine, string) {
 	return e, l.Addr().String()
 }
 
-func newGateway(db string) http.Handler {
+// process is a stand-in for a Supervisor.
+type process struct {
+	down bool
+	err  error
+}
+
+func (p process) Ready() bool { return !p.down }
+
+func (p process) Crash(context.Context) (time.Duration, error) {
+	return 12345 * time.Microsecond, p.err
+}
+
+func newGateway(db string) http.Handler { return newGatewayFor(db, process{}) }
+
+func newGatewayFor(db string, p Process) http.Handler {
 	return New(Config{
+		Process:      p,
 		Database:     db,
 		TrustedProxy: netip.MustParsePrefix("10.0.0.0/8"),
 		Log:          slog.New(slog.DiscardHandler),
@@ -268,6 +283,49 @@ func TestDatabaseDown(t *testing.T) {
 			t.Errorf("got %d %s, want 503 without internal details", w.Code, w.Body)
 		}
 	}
+}
+
+func TestNothingIsSentWhileDown(t *testing.T) {
+	_, db := startDatabase(t) // answers, as a stranger on the same address would
+	b := &browser{h: newGatewayFor(db, process{down: true}), addr: "1.1.1.1"}
+	for _, w := range []*httptest.ResponseRecorder{b.send("GET a"), b.request("GET", "/api/stats", ""), b.request("GET", "/health", "")} {
+		if w.Code != 503 {
+			t.Errorf("got %d %s, want 503", w.Code, w.Body)
+		}
+	}
+}
+
+func TestCrashReplies(t *testing.T) {
+	for _, tt := range []struct {
+		err        error
+		code       int
+		retryAfter string
+		body       string
+	}{
+		{nil, 200, "", `{"recovery_ms":12.345}`},
+		{tooSoonError{1500 * time.Millisecond}, 429, "2", "in 2 s"},
+		{errNotReady, 503, "", "restarting"},
+		{context.DeadlineExceeded, 503, "", "longer than usual"},
+	} {
+		b := &browser{h: newGatewayFor("", process{err: tt.err}), addr: "1.1.1.1"}
+		w := b.request("POST", "/api/crash", "")
+		if w.Code != tt.code || w.Header().Get("Retry-After") != tt.retryAfter || !strings.Contains(w.Body.String(), tt.body) {
+			t.Errorf("%v: got %d %q %s", tt.err, w.Code, w.Header().Get("Retry-After"), w.Body)
+		}
+	}
+	b := &browser{h: newGateway(""), addr: "1.1.1.1"}
+	if w := b.request("POST", "/api/crash", "", "Sec-Fetch-Site", "cross-site"); w.Code != 403 {
+		t.Errorf("from another website: got %d, want 403", w.Code)
+	}
+	if w := b.request("GET", "/api/crash", ""); w.Code != 405 {
+		t.Errorf("GET: got %d, want 405", w.Code)
+	}
+	for range 60 {
+		if w := b.request("POST", "/api/crash", ""); w.Code == 429 {
+			return
+		}
+	}
+	t.Error("crash requests are not limited per address")
 }
 
 func TestDatabaseThatHangs(t *testing.T) {

@@ -75,13 +75,27 @@ func (d database) stats(ctx context.Context) (Stats, error) {
 	return parseStats(reply.Text)
 }
 
-func parseStats(info string) (Stats, error) {
+// processID returns the ID of the process that answers.
+func (d database) processID(ctx context.Context) (int, error) {
+	reply, err := d.do(ctx, "INFO", "server")
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(infoValues(reply.Text)["process_id"])
+}
+
+func infoValues(info string) map[string]string {
 	values := make(map[string]string)
 	for line := range strings.SplitSeq(info, "\r\n") {
 		if name, value, ok := strings.Cut(line, ":"); ok {
 			values[name] = value
 		}
 	}
+	return values
+}
+
+func parseStats(info string) (Stats, error) {
+	values := infoValues(info)
 	// "keys=5,expires=2"
 	keys, _, _ := strings.Cut(values["db0"], ",")
 	values["keys"] = strings.TrimPrefix(keys, "keys=")
