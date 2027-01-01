@@ -26,13 +26,13 @@ The engine and parser can each be tested without a network. The gateway is a nor
 
 1. The connection's goroutine reads bytes, and the parser returns `["SET", "name", "Harsh"]`.
 2. The server checks the arguments and calls the engine.
-3. The engine takes its lock.
-4. If memory is short, it picks the least recently used keys to evict.
-5. It appends the evictions and the new record to the log in one write. In `always` mode it also waits for the disk.
-6. It removes the evicted keys, updates the map and the LRU list, then releases the lock.
-7. The client receives `+OK`.
+3. The command joins a queue. If a log write is running, it waits. When that ends, the first command in the queue takes the engine's lock and handles all of them as one batch:
+4. For each command, it evicts the least recently used keys if memory is short, and updates the map and the LRU list.
+5. It appends all changes of the batch to the log in one write. In `always` mode it also waits for the disk.
+6. It releases the lock. Until then no other client could see the changes.
+7. Each client receives its reply, here `+OK`.
 
-If step 5 fails, the map is not changed and the client gets an error. The write is then unconfirmed, and may still appear after a restart; see [write failures](04-storage.md#write-failures).
+If step 5 fails, all changes of the batch are undone. Each command is then tried again alone, and gets its own result or error. A write that gets an error is unconfirmed, and may still appear after a restart; see [write failures](04-storage.md#write-failures).
 
 ## Life of a read: `GET name`
 
@@ -44,7 +44,7 @@ One mutex protects the map, the LRU list and the order of log appends. This guar
 
 A read-write lock would not help much: `GET` also updates the LRU list, so it is a write internally. See [D4](decisions.md#d4-one-mutex-around-the-engine).
 
-The cost is that in `always` mode a slow disk makes every client wait. This will be measured in the benchmarks.
+The cost is that a slow disk makes every client wait, including readers. Saving many waiting commands in one write keeps this small; see [D13](decisions.md#d13-save-waiting-commands-in-one-write) and the [results](05-testing.md#results).
 
 ## Data structures
 

@@ -2,7 +2,7 @@
 
 An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
 
-> **Status: phase 6 of 8 in progress.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. Next: benchmarks. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+> **Status: phase 6 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. Next: the web demo. Progress is tracked in the [roadmap](docs/07-roadmap.md).
 
 ## Try it
 
@@ -36,6 +36,17 @@ redis-cli ──TCP──► connection handler ──► command parser ──�
 ```
 
 Reads come from memory. After a restart, DuraKV replays the log to rebuild the map. See [architecture](docs/02-architecture.md).
+
+## Performance
+
+`SET` with 50 clients on an Apple M4, client and server on the same machine, median of 5 runs:
+
+| Flush to disk | DuraKV | Redis 8.12.2 |
+|---|---|---|
+| every second (default) | 96,899/s | 141,243/s |
+| on every write | 6,579/s | 6,270/s |
+
+Redis is clearly faster with pipelining. See [all results](docs/05-testing.md#results) and how to repeat them.
 
 ## Documentation
 
