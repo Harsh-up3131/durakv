@@ -6,7 +6,7 @@
 |---|---|
 | Unit | Each command, limit and error behaves as documented |
 | Race detector (`go test -race`) | No unsafe access between goroutines in the tested paths |
-| Fuzzing | Random bytes never crash the RESP parser or log reader |
+| Fuzzing | Random bytes never crash the RESP parser or log reader, and no random command gets past the rules of the web demo |
 | Model | Random operations give the same results as a simple reference map |
 | Integration | A real client gets correct replies over TCP |
 | Crash | Confirmed writes survive `SIGKILL` |
