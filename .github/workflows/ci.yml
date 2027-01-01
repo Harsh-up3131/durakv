@@ -36,6 +36,7 @@ jobs:
           - { package: resp, target: FuzzReadCommand }
           - { package: resp, target: FuzzRoundTrip }
           - { package: aof, target: FuzzReader }
+          - { package: gateway, target: FuzzPrepare }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
