@@ -158,7 +158,9 @@ It checks the page, saving and reading, separate visitors, the cookie, and a cra
 
 - [ ] The log says `first request through a proxy` with `trusted=true`
 - [x] Invented addresses don't get around the rate limit
-- [ ] After a restart of the whole service, the demo comes back by itself
+- [x] After a restart of the whole service, the demo comes back by itself
+
+The last one was tested on 1 January 2027 by leaving the site alone until Render put it to sleep. The next request got an error page (502), and 17 seconds later the demo answered again. It had started from nothing: no keys, and a log with only its header. `deploy/check.sh` then passed.
 
 ## Operations
 
