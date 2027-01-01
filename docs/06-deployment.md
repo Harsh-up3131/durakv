@@ -33,10 +33,10 @@ A command is sent as the visitor typed it, and the reply is JSON:
 
 ### Page
 
-Plain HTML, CSS and JavaScript, built into the gateway program. It loads nothing from other websites.
+Plain HTML, CSS and JavaScript, built into the gateway program together with two open-source fonts. It loads nothing from other websites, and follows the light or dark setting of the visitor's device.
 
-- **The terminal** shows replies as `redis-cli` does. It sends one command at a time, so replies stay in order.
-- **The printed log** shows the visitor's own changes since the page was opened. It is a simplified picture, not the real file, and says so.
+- **The console** shows replies as `redis-cli` does. It sends one command at a time, so replies stay in order.
+- **The log** shows the visitor's own changes since the page was opened. Its line breaks where the server was killed. It is a simplified picture, not the real file, and says so.
 - **Around a crash** the page reads the visitor's last 4 keys before and after, and reports whether they are the same.
 
 ### Crash button
