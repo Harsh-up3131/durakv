@@ -15,8 +15,8 @@ x-common: &common
 services:
   gateway:
     <<: *common
-    image: durakv-demo:${TAG:-latest}
-    build: ..
+    image: ghcr.io/harsh-up3131/durakv:${TAG:-latest}
+    build: .. # only for "up --build"; the server downloads the image
     # Only Caddy is in this network, so only Caddy is believed.
     command: ["--trusted-proxy", "172.30.53.0/24"]
     volumes: ["data:/data"]

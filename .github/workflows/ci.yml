@@ -46,6 +46,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: deploy/test.sh
+      # The published image is for two processors, so check that both build.
+      - run: docker buildx create --use
+      - run: docker buildx build --platform linux/amd64,linux/arm64 .
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -62,3 +65,27 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 15s -fuzzminimizetime 1x ./internal/${{ matrix.package }}
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, crash, browser, docker, fuzz]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: publish # one at a time
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/harsh-up3131/durakv
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - run: docker buildx create --use
+      - run: docker buildx build --platform linux/amd64,linux/arm64 --label "org.opencontainers.image.revision=$TAG" -t "$IMAGE:$TAG" --push .
+      # Download it without an account, as the server will, and check it.
+      - run: DOCKER_CONFIG=$(mktemp -d) docker pull -q "$IMAGE:$TAG"
+      - run: deploy/test.sh
+      # Only an image that passed becomes "latest".
+      - run: docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:$TAG"
