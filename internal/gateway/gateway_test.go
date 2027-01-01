@@ -58,7 +58,7 @@ func newGatewayFor(db string, p Process) http.Handler {
 	return New(Config{
 		Process:      p,
 		Database:     db,
-		TrustedProxy: netip.MustParsePrefix("10.0.0.0/8"),
+		TrustedProxy: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
 		Log:          slog.New(slog.DiscardHandler),
 	})
 }
@@ -161,10 +161,12 @@ func TestSessionCookie(t *testing.T) {
 		}
 	}
 
-	viaProxy := &browser{h: h, addr: "10.0.0.1"}
-	viaProxy.send("GET a", "X-Forwarded-Proto", "https")
-	if !viaProxy.cookie.Secure {
-		t.Error("over HTTPS the cookie must be Secure")
+	for proto, want := range map[string]bool{"https": true, "https,http": true, "https, https": true, "http": false} {
+		viaProxy := &browser{h: h, addr: "10.0.0.1"}
+		viaProxy.send("GET a", "X-Forwarded-Proto", proto)
+		if viaProxy.cookie.Secure != want {
+			t.Errorf("proto %q: Secure is %v, want %v", proto, viaProxy.cookie.Secure, want)
+		}
 	}
 }
 
@@ -218,7 +220,7 @@ func TestFloodIsRefused(t *testing.T) {
 }
 
 func TestVisitorAddress(t *testing.T) {
-	g := &gateway{cfg: Config{TrustedProxy: netip.MustParsePrefix("10.0.0.0/8")}}
+	g := &gateway{cfg: Config{TrustedProxy: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}, Log: slog.New(slog.DiscardHandler)}}
 	for _, tt := range []struct {
 		remote    string
 		forwarded []string
@@ -232,6 +234,8 @@ func TestVisitorAddress(t *testing.T) {
 		{"10.0.0.1:5", []string{"6.6.6.6", "2.2.2.2"}, "2.2.2.2"},
 		{"10.0.0.1:5", []string{"nonsense"}, "10.0.0.1"},
 		{"10.0.0.1:5", nil, "10.0.0.1"},
+		{"[fd00::1]:5", []string{"2.2.2.2"}, "2.2.2.2"}, // the second network
+		{"[fe80::1]:5", []string{"2.2.2.2"}, "fe80::1"},
 		{"[::ffff:10.0.0.1]:5", []string{"2001:db8::1"}, "2001:db8::1"},
 	} {
 		r := httptest.NewRequest("GET", "/", nil)
@@ -259,7 +263,7 @@ func TestVisitorAddress(t *testing.T) {
 	r.RemoteAddr = "10.0.0.1:5"
 	r.Header.Set("X-Forwarded-For", "6.6.6.6")
 	r.Header.Set("X-Forwarded-Proto", "https")
-	if got, https := (&gateway{}).visitor(r); got.String() != "10.0.0.1" || https {
+	if got, https := (&gateway{cfg: Config{Log: slog.New(slog.DiscardHandler)}}).visitor(r); got.String() != "10.0.0.1" || https {
 		t.Errorf("no proxy: got %s, %v", got, https)
 	}
 }
