@@ -10,6 +10,7 @@ RUN mkdir /data
 
 # Nothing but the two programs: no shell, no packages to keep up to date.
 FROM scratch
+LABEL org.opencontainers.image.source=https://github.com/Harsh-up3131/durakv
 COPY --from=build /out/ /
 # A new volume takes over the owner of this folder.
 COPY --from=build --chown=65532:65532 /data /data

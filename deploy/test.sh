@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Starts the whole demo in Docker and checks it from outside. It uses its own
 # project name, ports and volumes, and removes only those at the end.
+#
+# It builds the image from this folder. With TAG set, it downloads and checks
+# that published image instead.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-export DOMAIN=localhost HTTP_PORT=18080 HTTPS_PORT=18443 TAG=test
+source=(--build)
+[ -z "${TAG:-}" ] || source=(--no-build --pull always)
+export DOMAIN=localhost HTTP_PORT=18080 HTTPS_PORT=18443 TAG=${TAG:-test}
 compose() { docker compose -p durakv-test "$@"; }
 work=$(mktemp -d)
 cleanup() {
@@ -31,7 +36,7 @@ wait_healthy() {
   echo "FAILED: never healthy"; exit 1
 }
 
-compose up -d --build --quiet-pull
+compose up -d "${source[@]}" --quiet-pull
 wait_healthy
 check "page over HTTPS" "$(get "$site/")" "Crash server"
 check "HTTP goes to HTTPS" "$(get -o "$work/x" -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/")" "308 https://localhost"
