@@ -15,10 +15,11 @@ Each entry records what was chosen, what was rejected and what it costs. If a de
 | D7 | Exact LRU | Accepted |
 | D8 | Compaction in the background | Accepted |
 | D9 | Separate gateway for the web demo | Accepted |
-| D10 | One free VM for everything | Accepted |
+| D10 | One free VM for everything | Replaced by [D14](#d14-host-the-demo-on-renders-free-plan) |
 | D11 | Copy changes made during compaction from the old log | Accepted |
 | D12 | Start compaction based on the size of the data | Accepted |
 | D13 | Save waiting commands in one write | Accepted |
+| D14 | Host the demo on Render's free plan | Accepted |
 
 ## D1: Go
 - **Rejected:** Rust and C++ (more control, but a longer learning curve); Node.js and Python (quicker to start, but less control over memory and parallel work).
@@ -88,3 +89,9 @@ Added in phase 6, after [measuring](05-testing.md#the-bottleneck-that-was-fixed)
 - **Rejected:** releasing the lock before the changes are saved, and delaying only the replies. Other clients could then read a value that is lost in a crash, and a failed write could not be undone. Splitting the data into shards would not reduce the number of disk flushes.
 - **Why:** commands that arrive during a write wait anyway. One of them now runs all of them and logs the changes together. The lock is held until they are saved, so nobody sees a change that isn't.
 - **Cost:** memory changes before the log does, so a failed write must be undone exactly. Reads still wait while a batch is saved, which takes milliseconds with `always`.
+
+## D14: Host the demo on Render's free plan
+Added in phase 8. It replaces [D10](#d10-one-free-vm-for-everything).
+- **Rejected:** Google's e2-micro. Its [price list](https://cloud.google.com/vpc/network-pricing) charges $0.005 an hour for the public address, about $3.65 a month, and other Google pages disagree about that. Oracle's free tier may take back idle servers. Hugging Face needs a paid plan for Docker.
+- **Why:** the demo must never cost anything. Without a payment card, Render suspends the service instead of charging.
+- **Cost:** the first visitor after a quiet time waits about a minute, and keys don't survive a restart of the whole service. Keys live for 10 minutes at most, so the second matters little.

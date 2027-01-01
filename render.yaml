@@ -1,0 +1,17 @@
+# The public demo on Render's free plan. See docs/06-deployment.md.
+services:
+  - type: web
+    name: durakv
+    runtime: image
+    image:
+      url: ghcr.io/harsh-up3131/durakv:latest
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: PORT # where the gateway listens
+        value: 8080
+      - key: TRUSTED_PROXY # only Render's proxy can reach the gateway
+        value: 0.0.0.0/0
+      - key: CLIENT_HEADER # X-Forwarded-For can be faked there
+        value: CF-Connecting-IP

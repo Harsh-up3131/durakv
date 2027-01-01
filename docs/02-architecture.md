@@ -5,7 +5,7 @@
 ```
                  public                         private
 ┌─────────┐  HTTPS  ┌───────┐  HTTP  ┌─────────┐  RESP/TCP  ┌──────────────────┐
-│ browser │ ──────► │ Caddy │ ─────► │ gateway │ ─────────► │ DuraKV server    │
+│ browser │ ──────► │ proxy │ ─────► │ gateway │ ─────────► │ DuraKV server    │
 └─────────┘         └───────┘        └─────────┘            │  connections     │
                                                             │  parser          │
                      redis-cli (local use) ───────────────► │  engine ──► log  │
