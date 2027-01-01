@@ -156,7 +156,7 @@ deploy/check.sh https://durakv.onrender.com
 
 It checks the page, saving and reading, separate visitors, the cookie, and a crash with the data still there. By hand, after a change of host or proxy:
 
-- [ ] The log says `first request through a proxy` with `trusted=true`
+- [x] The log says `first request through a proxy` with `trusted=true`
 - [x] Invented addresses don't get around the rate limit
 - [x] After a restart of the whole service, the demo comes back by itself
 
