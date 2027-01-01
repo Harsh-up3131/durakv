@@ -5,34 +5,47 @@ import (
 	"context"
 	"io"
 	"net"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestRunServesUntilStopped(t *testing.T) {
+// session runs the server with args, sends input, checks the reply and stops
+// the server.
+func session(t *testing.T, args []string, input, want string) {
+	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	logs, stderr := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, []string{"--addr", "127.0.0.1:0"}, stderr) }()
+	go func() {
+		done <- run(ctx, append([]string{"--addr", "127.0.0.1:0"}, args...), stderr)
+		stderr.Close()
+	}()
 
-	line, err := bufio.NewReader(logs).ReadString('\n')
+	var addr string
+	lines := bufio.NewScanner(logs)
+	for addr == "" && lines.Scan() {
+		if strings.Contains(lines.Text(), "msg=listening") {
+			addr = regexp.MustCompile(`127\.0\.0\.1:\d+`).FindString(lines.Text())
+		}
+	}
+	if addr == "" {
+		t.Fatalf("server did not start: %v", <-done)
+	}
+	go io.Copy(io.Discard, logs)
+	c, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	go io.Copy(io.Discard, logs)
-	addr := regexp.MustCompile(`127\.0\.0\.1:\d+`).FindString(line)
-	c, err := net.Dial("tcp", addr)
-	if err != nil {
-		t.Fatalf("dial from log line %q: %v", line, err)
-	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(5 * time.Second))
-	io.WriteString(c, "*1\r\n$4\r\nPING\r\n")
-	if got, err := bufio.NewReader(c).ReadString('\n'); got != "+PONG\r\n" {
-		t.Fatalf("got %q, %v", got, err)
+	io.WriteString(c, input)
+	got := make([]byte, len(want))
+	if _, err := io.ReadFull(c, got); string(got) != want {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
 	}
 
 	stop()
@@ -42,7 +55,22 @@ func TestRunServesUntilStopped(t *testing.T) {
 			t.Errorf("run = %v, want nil", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Error("run did not stop")
+		t.Fatal("run did not stop")
+	}
+}
+
+func TestDataSurvivesRestart(t *testing.T) {
+	const (
+		incr = "*2\r\n$4\r\nINCR\r\n$1\r\nn\r\n"
+		get  = "*2\r\n$3\r\nGET\r\n$1\r\nn\r\n"
+	)
+	for _, fsync := range []string{"always", "everysec", "no"} {
+		t.Run(fsync, func(t *testing.T) {
+			args := []string{"--dir", filepath.Join(t.TempDir(), "data"), "--fsync", fsync}
+			session(t, args, incr+incr, ":1\r\n:2\r\n")
+			session(t, args, get+incr, "$1\r\n2\r\n:3\r\n")
+			session(t, args, get, "$1\r\n3\r\n")
+		})
 	}
 }
 
@@ -59,12 +87,14 @@ func TestRunRejectsBadStart(t *testing.T) {
 		"extra argument":   {"extra"},
 		"not a number":     {"--maxclients", "many"},
 		"address is wrong": {"--addr", "nowhere"},
+		"fsync is wrong":   {"--fsync", "sometimes"},
+		"missing parent":   {"--dir", "no/such/folder"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// If run starts serving by mistake, this stops it and err is nil.
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			if err := run(ctx, args, &strings.Builder{}); err == nil {
+			if err := run(ctx, append([]string{"--dir", t.TempDir()}, args...), &strings.Builder{}); err == nil {
 				t.Error("run succeeded, want an error")
 			}
 		})

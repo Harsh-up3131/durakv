@@ -20,6 +20,8 @@ When the log is first created, DuraKV writes the header, flushes the file, and t
 
 ## File format
 
+The log is `durakv.aof` in the `--dir` folder. Next to it, `durakv.lock` stops a second DuraKV process from using the same folder, which would corrupt the log. The operating system releases the lock when the process ends, even after `kill -9`.
+
 The file starts with a 7-byte header: `DURAKV` and a version byte. Records follow (integers are little-endian):
 
 | Field | Size | Meaning |
@@ -53,7 +55,8 @@ Storing "5 seconds" would restart the countdown at every recovery. Storing the e
 3. Apply records in order, **ignoring expiry during replay**.
 4. After the last record, remove expired keys.
 5. If the data is over the memory limit, evict keys and log each one as `DEL`, so they don't return on the next restart.
-6. Start accepting clients.
+6. `fsync` the log, because after a crash it may hold records that never reached the disk.
+7. Start accepting clients.
 
 Step 3 matters. Suppose a key is set with an expiry, then made permanent with `PERSIST`. If replay happens after the original expiry time and drops the key early, `PERSIST` finds nothing and permanent data is lost.
 
@@ -102,3 +105,5 @@ Costs: extra memory for the entry list and buffer, extra disk space for the seco
 - Expiry depends on the system clock. Moving the clock changes when keys expire.
 - LRU order is not saved, so after a restart it follows log order.
 - Recovery time grows with log size.
+- With `everysec`, a disk that takes longer than a second to flush makes the possible loss longer too. Writes are not paused to wait for it.
+- The folder lock uses `flock`, so DuraKV runs on Linux and macOS but not on Windows.

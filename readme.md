@@ -2,7 +2,7 @@
 
 An in-memory key-value store that speaks the Redis protocol, logs every write to disk, and rebuilds its data after a crash. Built from scratch in Go to learn how databases like Redis work.
 
-> **Status: phase 2 of 8 done.** `redis-cli` can connect and use the basic commands. Data is only in memory, so it is lost when the server stops. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+> **Status: phase 3 of 8 in progress.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. Not built yet: automatic repair of a damaged log. If a crash cuts off the last record, the server refuses to start. Progress is tracked in the [roadmap](docs/07-roadmap.md).
 
 ## Try it
 
@@ -13,7 +13,7 @@ go run ./cmd/durakv --addr 127.0.0.1:6380
 redis-cli -p 6380          # in a second terminal
 ```
 
-Working now: `PING`, `ECHO`, `SET` (with `NX` or `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `DBSIZE`.
+Working now: `PING`, `ECHO`, `SET` (with `NX` or `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `DBSIZE`. Data is saved in `./data`; `--fsync always`, `everysec` or `no` sets how safely.
 
 ## Planned features
 

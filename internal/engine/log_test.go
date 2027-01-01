@@ -1,0 +1,145 @@
+package engine
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/Harsh-up3131/durakv/internal/aof"
+)
+
+// memoryLog keeps records in memory. Like the real log, it is only called while
+// the engine holds its lock, so it needs none.
+type memoryLog struct {
+	records  []aof.Record
+	err      error
+	onAppend func()
+}
+
+func (l *memoryLog) Append(records ...aof.Record) error {
+	if l.onAppend != nil {
+		l.onAppend()
+	}
+	if l.err != nil {
+		return l.err
+	}
+	l.records = append(l.records, records...)
+	return nil
+}
+
+func set(key, value string) aof.Record { return aof.Record{Op: aof.OpSet, Key: key, Value: value} }
+func del(key string) aof.Record        { return aof.Record{Op: aof.OpDel, Key: key} }
+
+// Each command starts with a=1 and b=text.
+var logTests = []struct {
+	name string
+	run  func(*Engine) error
+	want []aof.Record
+}{
+	{"set", func(e *Engine) error { _, err := e.Set("k", "v", Always); return err }, []aof.Record{set("k", "v")}},
+	{"incr stores the result", func(e *Engine) error { _, err := e.Incr("a"); return err }, []aof.Record{set("a", "2")}},
+	{"del", func(e *Engine) error { _, err := e.Del("a", "x", "b", "a"); return err }, []aof.Record{del("a"), del("b")}},
+
+	{"set with unmet condition", func(e *Engine) error { _, err := e.Set("a", "v", IfMissing); return err }, nil},
+	{"del of a missing key", func(e *Engine) error { _, err := e.Del("x"); return err }, nil},
+	{"incr of text", func(e *Engine) error { e.Incr("b"); return nil }, nil},
+	{"reads", func(e *Engine) error { e.Get("a"); e.Exists("a"); e.Len(); return nil }, nil},
+}
+
+func startLogged(log Log) *Engine {
+	e := New()
+	e.Set("a", "1", Always)
+	e.Set("b", "text", Always)
+	e.LogTo(log)
+	return e
+}
+
+func TestWhatIsLogged(t *testing.T) {
+	for _, tt := range logTests {
+		t.Run(tt.name, func(t *testing.T) {
+			log := &memoryLog{}
+			if err := tt.run(startLogged(log)); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(log.records, tt.want) {
+				t.Errorf("logged %+v, want %+v", log.records, tt.want)
+			}
+		})
+	}
+}
+
+// The log must be written first, and if that fails nothing may change.
+func TestMemoryChangesOnlyAfterLog(t *testing.T) {
+	full := errors.New("disk full")
+	for _, tt := range logTests {
+		if tt.want == nil {
+			continue
+		}
+		t.Run(tt.name, func(t *testing.T) {
+			log := &memoryLog{err: full}
+			e := startLogged(log)
+			before := maps.Clone(e.data)
+			if err := tt.run(e); !errors.Is(err, full) {
+				t.Errorf("err = %v, want %v", err, full)
+			}
+			if !maps.Equal(e.data, before) {
+				t.Errorf("data = %v after a failed log write, want %v", e.data, before)
+			}
+			log.err = nil
+			log.onAppend = func() {
+				if !maps.Equal(e.data, before) {
+					t.Error("memory changed before the log was written")
+				}
+			}
+			if err := tt.run(e); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// Whatever order concurrent commands run in, the log must have the same order,
+// so replaying it gives the same data.
+func TestReplayAfterConcurrentChangesGivesSameData(t *testing.T) {
+	log := &memoryLog{}
+	e := New()
+	e.LogTo(log)
+	inParallel(func(w int) {
+		for i := range 200 {
+			key := strconv.Itoa(i % 5)
+			switch (w + i) % 4 {
+			case 0:
+				e.Set(key, strconv.Itoa(w*1000+i), Always)
+			case 1:
+				e.Del(key)
+			case 2:
+				e.Set(key, "0", IfMissing)
+			default:
+				e.Incr(key)
+			}
+		}
+	})
+	again := New()
+	for _, r := range log.records {
+		if err := again.Replay(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !maps.Equal(again.data, e.data) {
+		t.Errorf("replayed %v, want %v", again.data, e.data)
+	}
+}
+
+func TestReplayRefusesWhatItCannotDo(t *testing.T) {
+	for _, r := range []aof.Record{
+		{Op: aof.OpSet, Key: "k", ExpireAt: 1},
+		{Op: aof.OpExpire, Key: "k"},
+		{Op: 99, Key: "k"},
+	} {
+		if err := New().Replay(r); err == nil {
+			t.Errorf("Replay(%+v) succeeded", r)
+		}
+	}
+}

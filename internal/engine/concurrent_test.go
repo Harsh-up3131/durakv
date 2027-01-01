@@ -44,7 +44,7 @@ func TestConcurrentSetIfMissingHasOneWinner(t *testing.T) {
 		e := New()
 		var wins, winner atomic.Int64
 		inParallel(func(w int) {
-			if e.Set("lock", strconv.Itoa(w), IfMissing) {
+			if ok, _ := e.Set("lock", strconv.Itoa(w), IfMissing); ok {
 				wins.Add(1)
 				winner.Store(int64(w))
 			}
@@ -65,7 +65,10 @@ func TestConcurrentDelCountsEachKeyOnce(t *testing.T) {
 		e.Set(names[i], "v", Always)
 	}
 	var removed atomic.Int64
-	inParallel(func(int) { removed.Add(int64(e.Del(names...))) })
+	inParallel(func(int) {
+		n, _ := e.Del(names...)
+		removed.Add(int64(n))
+	})
 	if removed.Load() != keys {
 		t.Errorf("removed %d in total, want %d", removed.Load(), keys)
 	}

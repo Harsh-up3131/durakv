@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Harsh-up3131/durakv/internal/aof"
 	"github.com/Harsh-up3131/durakv/internal/engine"
 	"github.com/Harsh-up3131/durakv/internal/server"
 )
@@ -33,8 +34,8 @@ func main() {
 	}
 }
 
-// run serves until ctx ends, then shuts down.
-func run(ctx context.Context, args []string, stderr io.Writer) error {
+// run loads the data and serves until ctx ends, then shuts down.
+func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	cfg := server.DefaultConfig()
 	cfg.Log = slog.New(slog.NewTextHandler(stderr, nil))
 
@@ -42,6 +43,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", "127.0.0.1:6379", "listen address; there is no authentication, so keep it local")
 	flags.IntVar(&cfg.MaxClients, "maxclients", cfg.MaxClients, "most clients connected at once")
+	dir := flags.String("dir", "./data", "folder for the log; created if missing")
+	fsync := flags.String("fsync", string(aof.EverySec), "when to force writes onto the disk: always, everysec or no")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -51,12 +54,31 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if cfg.MaxClients < 1 {
 		return errors.New("--maxclients must be at least 1")
 	}
+	policy, err := aof.ParseFsync(*fsync)
+	if err != nil {
+		return err
+	}
 
+	e := engine.New()
+	start, records := time.Now(), 0
+	log, err := aof.Open(*dir, policy, cfg.Log, func(r aof.Record) error {
+		records++
+		return e.Replay(r)
+	})
+	if err != nil {
+		return err
+	}
+	// Runs after Shutdown, when no command can be writing any more.
+	defer func() { err = errors.Join(err, log.Close()) }()
+	e.LogTo(log)
+	cfg.Log.Info("data loaded", "dir", *dir, "fsync", policy, "records", records, "keys", e.Len(), "took", time.Since(start))
+
+	// Listen only now, so clients never see partly loaded data.
 	l, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
-	srv := server.New(engine.New(), cfg)
+	srv := server.New(e, cfg)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(l) }()
 	cfg.Log.Info("listening", "addr", l.Addr().String())

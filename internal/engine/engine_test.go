@@ -63,8 +63,8 @@ func TestDel(t *testing.T) {
 			e.Set("a", "1", Always)
 			e.Set("b", "2", Always)
 			e.Set("keep", "3", Always)
-			if got := e.Del(tt.keys...); got != tt.want {
-				t.Errorf("Del(%q) = %d, want %d", tt.keys, got, tt.want)
+			if got, err := e.Del(tt.keys...); err != nil || got != tt.want {
+				t.Errorf("Del(%q) = %d, %v; want %d, nil", tt.keys, got, err, tt.want)
 			}
 			for _, key := range tt.keys {
 				wantMissing(t, e, key)
@@ -118,8 +118,8 @@ func TestSetConditions(t *testing.T) {
 				// An empty value must still count as existing.
 				e.Set("k", "", Always)
 			}
-			if got := e.Set("k", "new", tt.cond); got != tt.want {
-				t.Fatalf("Set = %v, want %v", got, tt.want)
+			if got, err := e.Set("k", "new", tt.cond); err != nil || got != tt.want {
+				t.Fatalf("Set = %v, %v; want %v, nil", got, err, tt.want)
 			}
 			switch {
 			case tt.want:
