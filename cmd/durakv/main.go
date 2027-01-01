@@ -45,6 +45,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	flags.IntVar(&cfg.MaxClients, "maxclients", cfg.MaxClients, "most clients connected at once")
 	dir := flags.String("dir", "./data", "folder for the log; created if missing")
 	fsync := flags.String("fsync", string(aof.EverySec), "when to force writes onto the disk: always, everysec or no")
+	maxMemory := flags.Int64("maxmemory", 0, "estimated memory for data in bytes before the least recently used keys are evicted; 0 means no limit")
 	repair := flags.Bool("repair", false, "if the log is damaged in the middle, save a copy and remove everything from there on")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -54,6 +55,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	}
 	if cfg.MaxClients < 1 {
 		return errors.New("--maxclients must be at least 1")
+	}
+	if *maxMemory < 0 {
+		return errors.New("--maxmemory must not be negative")
 	}
 	policy, err := aof.ParseFsync(*fsync)
 	if err != nil {
@@ -73,7 +77,11 @@ func run(ctx context.Context, args []string, stderr io.Writer) (err error) {
 	defer func() { err = errors.Join(err, log.Close()) }()
 	expired := e.RemoveExpired()
 	e.LogTo(log)
-	cfg.Log.Info("data loaded", "dir", *dir, "fsync", policy, "records", records, "keys", e.Len(), "expired", expired, "took", time.Since(start))
+	evicted, err := e.LimitMemory(*maxMemory)
+	if err != nil {
+		return err
+	}
+	cfg.Log.Info("data loaded", "dir", *dir, "fsync", policy, "records", records, "keys", e.Len(), "expired", expired, "evicted", evicted, "memory", e.MemoryUsed(), "took", time.Since(start))
 
 	// Listen only now, so clients never see partly loaded data.
 	l, err := net.Listen("tcp", *addr)

@@ -80,16 +80,16 @@ func TestMemoryChangesOnlyAfterLog(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			log := &memoryLog{err: full}
 			e := startLogged(log)
-			before := maps.Clone(e.data)
+			before := contents(e)
 			if err := tt.run(e); !errors.Is(err, full) {
 				t.Errorf("err = %v, want %v", err, full)
 			}
-			if !maps.Equal(e.data, before) {
-				t.Errorf("data = %v after a failed log write, want %v", e.data, before)
+			if !maps.Equal(contents(e), before) {
+				t.Errorf("data = %v after a failed log write, want %v", contents(e), before)
 			}
 			log.err = nil
 			log.onAppend = func() {
-				if !maps.Equal(e.data, before) {
+				if !maps.Equal(contents(e), before) {
 					t.Error("memory changed before the log was written")
 				}
 			}
@@ -133,8 +133,8 @@ func TestReplayAfterConcurrentChangesGivesSameData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !maps.Equal(again.data, e.data) {
-		t.Errorf("replayed %v, want %v", again.data, e.data)
+	if !maps.Equal(contents(again), contents(e)) {
+		t.Errorf("replayed %v, want %v", contents(again), contents(e))
 	}
 }
 

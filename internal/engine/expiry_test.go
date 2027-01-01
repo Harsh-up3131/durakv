@@ -213,13 +213,13 @@ func TestFailedLogKeepsExpiry(t *testing.T) {
 	} {
 		e := New()
 		e.SetWithTTL("k", "v", Always, 60_000)
-		before := maps.Clone(e.data)
+		before := contents(e)
 		e.LogTo(&memoryLog{err: full})
 		if err := run(e); !errors.Is(err, full) {
 			t.Errorf("%s: err = %v, want %v", name, err, full)
 		}
-		if !maps.Equal(e.data, before) {
-			t.Errorf("%s: data = %v, want %v", name, e.data, before)
+		if !maps.Equal(contents(e), before) {
+			t.Errorf("%s: data = %v, want %v", name, contents(e), before)
 		}
 	}
 }

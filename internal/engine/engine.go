@@ -41,12 +41,16 @@ type Engine struct {
 	// including the log write, so the log has the changes in the order they
 	// were made.
 	mu   sync.Mutex
-	data map[string]entry
+	data map[string]*node
 	log  Log
 
-	// expiring has the keys in data that have an expiry. Only store and remove
-	// change it and data, to keep them in step.
-	expiring map[string]struct{}
+	// These follow data. Only store and remove change them, to keep them in
+	// step; reads also change the order in usage.
+	expiring map[string]struct{} // the keys that have an expiry
+	usage    usage               // all nodes, by last use
+	used     int64               // total cost of all nodes
+
+	maxMemory int64 // limit for used; 0 means none
 }
 
 // Log stores changes so they can be replayed. *aof.Log implements it.
@@ -66,22 +70,38 @@ type entry struct {
 
 // New returns an empty engine that keeps data only in memory.
 func New() *Engine {
-	return &Engine{data: make(map[string]entry), expiring: make(map[string]struct{}), log: noLog{}}
+	e := &Engine{data: make(map[string]*node), expiring: make(map[string]struct{}), log: noLog{}}
+	e.usage.init()
+	return e
 }
 
 // lookup returns the entry under key. An expired key counts as missing, and is
-// removed.
+// removed. It does not count as a use of the key.
 func (e *Engine) lookup(key string) (entry, bool) {
-	ent, ok := e.data[key]
-	if ok && ent.expired() {
+	n, ok := e.data[key]
+	if !ok {
+		return entry{}, false
+	}
+	if n.expired() {
 		e.remove(key)
 		return entry{}, false
 	}
-	return ent, ok
+	return n.entry, true
 }
 
+// store sets the entry under key and makes it the most recently used. It
+// neither logs nor evicts; put does.
 func (e *Engine) store(key string, ent entry) {
-	e.data[key] = ent
+	if n, ok := e.data[key]; ok {
+		e.used -= cost(key, n.entry)
+		n.entry = ent
+		e.usage.touch(n)
+	} else {
+		n := &node{key: key, entry: ent}
+		e.data[key] = n
+		e.usage.add(n)
+	}
+	e.used += cost(key, ent)
 	if ent.expireAt != 0 {
 		e.expiring[key] = struct{}{}
 	} else {
@@ -90,6 +110,12 @@ func (e *Engine) store(key string, ent entry) {
 }
 
 func (e *Engine) remove(key string) {
+	n, ok := e.data[key]
+	if !ok {
+		return
+	}
+	e.used -= cost(key, n.entry)
+	e.usage.remove(n)
 	delete(e.data, key)
 	delete(e.expiring, key)
 }
@@ -115,7 +141,8 @@ func (e *Engine) Replay(r aof.Record) error {
 	case aof.OpDel:
 		e.remove(r.Key)
 	case aof.OpExpire:
-		if ent, ok := e.data[r.Key]; ok {
+		if n, ok := e.data[r.Key]; ok {
+			ent := n.entry
 			ent.expireAt = r.ExpireAt
 			e.store(r.Key, ent)
 		}
@@ -139,11 +166,14 @@ func (e *Engine) set(key string, ent entry, cond Condition) (bool, error) {
 	if (cond == IfMissing && exists) || (cond == IfExists && !exists) {
 		return false, nil
 	}
-	if err := e.log.Append(aof.Record{Op: aof.OpSet, Key: key, Value: ent.value, ExpireAt: ent.expireAt}); err != nil {
+	if err := e.put(setRecord(key, ent), ent); err != nil {
 		return false, err
 	}
-	e.store(key, ent)
 	return true, nil
+}
+
+func setRecord(key string, ent entry) aof.Record {
+	return aof.Record{Op: aof.OpSet, Key: key, Value: ent.value, ExpireAt: ent.expireAt}
 }
 
 // Get returns the value under key. ok is false if the key is missing, which is
@@ -153,6 +183,9 @@ func (e *Engine) Get(key string) (value string, ok bool) {
 	defer e.mu.Unlock()
 
 	ent, ok := e.lookup(key)
+	if ok {
+		e.usage.touch(e.data[key])
+	}
 	return ent.value, ok
 }
 
@@ -183,7 +216,7 @@ func (e *Engine) Del(keys ...string) (int, error) {
 }
 
 // Exists returns how many of the keys exist. As in Redis, a key given twice is
-// counted twice.
+// counted twice, and this does not count as using the keys.
 func (e *Engine) Exists(keys ...string) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -216,10 +249,9 @@ func (e *Engine) Incr(key string) (int64, error) {
 	}
 	n++
 	ent.value = strconv.FormatInt(n, 10)
-	if err := e.log.Append(aof.Record{Op: aof.OpSet, Key: key, Value: ent.value, ExpireAt: ent.expireAt}); err != nil {
+	if err := e.put(setRecord(key, ent), ent); err != nil {
 		return 0, err
 	}
-	e.store(key, ent)
 	return n, nil
 }
 

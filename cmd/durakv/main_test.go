@@ -110,6 +110,7 @@ func TestRunRejectsBadStart(t *testing.T) {
 		"extra argument":   {"extra"},
 		"not a number":     {"--maxclients", "many"},
 		"address is wrong": {"--addr", "nowhere"},
+		"negative memory":  {"--maxmemory", "-1"},
 		"fsync is wrong":   {"--fsync", "sometimes"},
 		"missing parent":   {"--dir", "no/such/folder"},
 	} {
