@@ -16,6 +16,8 @@ type memoryLog struct {
 	records  []aof.Record
 	err      error
 	onAppend func()
+
+	size int64 // what Size returns
 }
 
 func (l *memoryLog) Append(records ...aof.Record) error {
@@ -26,6 +28,16 @@ func (l *memoryLog) Append(records ...aof.Record) error {
 		return l.err
 	}
 	l.records = append(l.records, records...)
+	return nil
+}
+
+func (l *memoryLog) Size() int64 { return l.size }
+
+func (l *memoryLog) Compact(snapshot func(begin func()) []aof.Record) error {
+	if l.err != nil {
+		return l.err
+	}
+	l.records = snapshot(func() {})
 	return nil
 }
 

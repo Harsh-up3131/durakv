@@ -2,7 +2,7 @@
 
 Each entry records what was chosen, what was rejected and what it costs. If a decision changes, add a new entry and mark the old one as replaced, so the history stays visible.
 
-**Status:** D1 to D10 were reviewed and accepted on 1 January 2027 (step 0.2).
+**Status:** D1 to D10 were reviewed and accepted on 1 January 2027 (step 0.2). Later entries say when they were added.
 
 | # | Decision | Status |
 |---|---|---|
@@ -16,6 +16,8 @@ Each entry records what was chosen, what was rejected and what it costs. If a de
 | D8 | Compaction in the background | Accepted |
 | D9 | Separate gateway for the web demo | Accepted |
 | D10 | One free VM for everything | Accepted |
+| D11 | Copy changes made during compaction from the old log | Accepted |
+| D12 | Start compaction based on the size of the data | Accepted |
 
 ## D1: Go
 - **Rejected:** Rust and C++ (more control, but a longer learning curve); Node.js and Python (quicker to start, but less control over memory and parallel work).
@@ -56,7 +58,7 @@ Each entry records what was chosen, what was rejected and what it costs. If a de
 ## D8: Compaction in the background
 - **Rejected:** stopping all clients during compaction (simpler, but pauses grow with data size); forking the process as Redis does (not practical in Go's multi-threaded runtime).
 - **Why:** clients keep working, with only short pauses.
-- **Cost:** changes made during compaction must be buffered and merged correctly.
+- **Cost:** changes made during compaction must be merged correctly. See [D11](#d11-copy-changes-made-during-compaction-from-the-old-log) for how.
 
 ## D9: Separate gateway for the web demo
 - **Rejected:** HTTP inside the database (mixes demo code with the engine); exposing the database port (unsafe).
@@ -67,3 +69,15 @@ Each entry records what was chosen, what was rejected and what it costs. If a de
 - **Rejected:** Vercel or Netlify (functions don't suit a long-running process with a disk); Render's free tier (sleeps, no persistent disk); Oracle's free tier (idle VMs may be reclaimed).
 - **Why:** Google's e2-micro is always on and includes persistent disk.
 - **Cost:** we maintain the server, it has only 1 GB of memory, and the free regions are all in the US.
+
+## D11: Copy changes made during compaction from the old log
+Added in phase 5. It replaces the memory buffer in the first design.
+- **Rejected:** keeping the changes in a buffer as well. It can grow without limit while clients write, and all of it must be written during the final pause.
+- **Why:** the changes are already in the old log, in the right order. Most can be copied before the pause.
+- **Cost:** the old log must be readable while it is being written to.
+
+## D12: Start compaction based on the size of the data
+Added in phase 5. It replaces "twice the size after the last compaction".
+- **Rejected:** comparing with the size after the last compaction. That number is lost at a restart, and is wrong after many keys are deleted.
+- **Why:** the engine already counts the bytes of its data, so it knows exactly how small the log could be.
+- **Cost:** none that we know of.

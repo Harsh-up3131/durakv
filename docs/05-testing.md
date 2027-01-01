@@ -20,13 +20,17 @@ Time-based tests use a fake clock instead of sleeping, so they are fast and repe
 3. Send `SIGKILL` at a random moment.
 4. In some rounds, restart and kill it again while it loads the data.
 5. Restart, then check every key: confirmed changes are present, deleted keys stay deleted, expiries are kept, and there are no extra keys.
-6. Repeat many times for each `--fsync` setting. Compaction will be added in phase 5.
+6. Repeat many times for each `--fsync` setting. Another client compacts the log all the time, so some crashes come in the middle of that.
 
 ```
 go test -race -run TestCrash ./cmd/durakv -crash.rounds 40
 ```
 
 A write in progress at the kill may or may not be present; both are correct because it was never confirmed.
+
+### Compaction test
+
+Copy the data folder before **every file operation** of a compaction, while clients change data. Each copy is what a crash at that moment would leave, and must give all data confirmed by then. A second test makes each operation fail in turn.
 
 ### Damaged log test
 

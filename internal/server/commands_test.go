@@ -27,6 +27,7 @@ func TestDispatch(t *testing.T) {
 		{[]string{"ECHO", "a\r\nb"}, "$4\r\na\r\nb\r\n"},
 		{[]string{"COMMAND", "DOCS"}, "*0\r\n"},
 		{[]string{"DBSIZE"}, ":2\r\n"},
+		{[]string{"BGREWRITEAOF"}, "+Background append only file rewriting started\r\n"},
 
 		{[]string{"SET", "k", "v"}, "+OK\r\n"},
 		{[]string{"SET", "k", "v", "nx"}, "+OK\r\n"},
@@ -102,7 +103,9 @@ func TestDispatch(t *testing.T) {
 
 type brokenLog struct{}
 
-func (brokenLog) Append(...aof.Record) error { return aof.ErrFailed }
+func (brokenLog) Append(...aof.Record) error                    { return aof.ErrFailed }
+func (brokenLog) Size() int64                                   { return 0 }
+func (brokenLog) Compact(func(begin func()) []aof.Record) error { return aof.ErrFailed }
 
 func TestFailedLogRefusesWritesButNotReads(t *testing.T) {
 	const refused = "-ERR cannot save to disk, writes are refused until restart\r\n"

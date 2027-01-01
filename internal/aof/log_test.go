@@ -268,6 +268,8 @@ func (f *fakeFile) Sync() error {
 	return f.syncErr
 }
 
+func (f *fakeFile) ReadAt([]byte, int64) (int, error) { return 0, errors.New("not used") }
+
 func (f *fakeFile) Close() error { return nil }
 
 func (f *fakeFile) expect(t *testing.T, when string, want ...string) {
@@ -287,7 +289,7 @@ func (f *fakeFile) fail(write, sync error) {
 }
 
 func fakeLog(f file, fsync Fsync) *Log {
-	return newLog(f, 0, io.NopCloser(nil), Options{Fsync: fsync, Logger: quiet})
+	return newLog(f, 0, "", io.NopCloser(nil), Options{Fsync: fsync, Logger: quiet})
 }
 
 func TestFsyncSettings(t *testing.T) {
@@ -381,7 +383,7 @@ func TestFailureStopsAllWrites(t *testing.T) {
 func TestFailedWriteIsUndone(t *testing.T) {
 	var messages bytes.Buffer
 	f := &fakeFile{}
-	l := newLog(f, 0, io.NopCloser(nil), Options{Fsync: Never, Logger: slog.New(slog.NewTextHandler(&messages, nil))})
+	l := newLog(f, 0, "", io.NopCloser(nil), Options{Fsync: Never, Logger: slog.New(slog.NewTextHandler(&messages, nil))})
 	if err := l.Append(sample[0]); err != nil {
 		t.Fatal(err)
 	}

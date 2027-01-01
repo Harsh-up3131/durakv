@@ -9,7 +9,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 | 2 | Network server | Done |
 | 3 | Persistence and recovery | Done |
 | 4 | Expiry and eviction | Done |
-| 5 | Compaction | Not started |
+| 5 | Compaction | Done |
 | 6 | Hardening and benchmarks | Not started |
 | 7 | Web demo | Not started |
 | 8 | Deployment and presentation | Not started |
@@ -61,11 +61,11 @@ Each phase ends with something that works. A phase is complete only when its **D
 **You learn:** linked lists, LRU, cache behaviour.
 
 ## Phase 5: Compaction
-- [ ] 5.1 Write a compact copy of the data
-- [ ] 5.2 Buffer changes made during compaction
-- [ ] 5.3 Atomic file switch
-- [ ] 5.4 Automatic trigger
-- [ ] 5.5 Crash test during compaction
+- [x] 5.1 Write a compact copy of the data
+- [x] 5.2 Keep changes made during compaction
+- [x] 5.3 Atomic file switch
+- [x] 5.4 Automatic trigger
+- [x] 5.5 Crash test during compaction
 
 **Done when** the log shrinks under load and no confirmed write is lost.
 **You learn:** background work, atomic file replacement.

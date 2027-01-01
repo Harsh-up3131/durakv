@@ -8,6 +8,7 @@ import (
 	"math"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Harsh-up3131/durakv/internal/aof"
 )
@@ -51,17 +52,23 @@ type Engine struct {
 	used     int64               // total cost of all nodes
 
 	maxMemory int64 // limit for used; 0 means none
+
+	compacting atomic.Bool // not guarded by mu
 }
 
 // Log stores changes so they can be replayed. *aof.Log implements it.
 type Log interface {
 	Append(records ...aof.Record) error
+	Size() int64
+	Compact(snapshot func(begin func()) []aof.Record) error
 }
 
 // noLog is used until LogTo is called.
 type noLog struct{}
 
-func (noLog) Append(...aof.Record) error { return nil }
+func (noLog) Append(...aof.Record) error                    { return nil }
+func (noLog) Size() int64                                   { return 0 }
+func (noLog) Compact(func(begin func()) []aof.Record) error { return nil }
 
 type entry struct {
 	value    string

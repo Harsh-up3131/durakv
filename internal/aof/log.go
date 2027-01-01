@@ -52,6 +52,7 @@ var errClosed = errors.New("log is closed")
 // file is the part of *os.File that Log uses, so tests can make it fail.
 type file interface {
 	io.Writer
+	io.ReaderAt
 	Truncate(size int64) error
 	Sync() error
 	Close() error
@@ -66,11 +67,13 @@ type Options struct {
 
 // Log is an open append-only file. It is safe for concurrent use.
 type Log struct {
-	opts Options
-	file file
-	lock io.Closer // keeps other processes out of the folder
+	opts  Options
+	dir   string
+	files fileSystem
+	lock  io.Closer // keeps other processes out of the folder
 
 	mu      sync.Mutex // guards the fields below; not held during background syncs
+	file    file       // only Compact replaces it, so Compact may read it without mu
 	buf     []byte
 	size    int64 // end of the last complete record
 	failing bool  // the last write failed but was undone
@@ -78,7 +81,7 @@ type Log struct {
 	stopped error // if set, Append returns it: ErrFailed or errClosed
 
 	stop chan struct{}  // closed to end the background sync
-	done sync.WaitGroup // the background sync
+	done sync.WaitGroup // the background sync and a running Compact
 }
 
 // Open opens the log in dir, creating the folder and the log if needed, and
@@ -105,6 +108,12 @@ func Open(dir string, opts Options, replay func(Record) error) (_ *Log, err erro
 			lock.Close()
 		}
 	}()
+
+	if err := os.Remove(filepath.Join(dir, compactName)); err == nil {
+		opts.Logger.Info("removed an unfinished compaction")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 
 	path := filepath.Join(dir, logName)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
@@ -138,11 +147,11 @@ func Open(dir string, opts Options, replay func(Record) error) (_ *Log, err erro
 	if err := syncDir(dir); err != nil {
 		return nil, err
 	}
-	return newLog(f, size, lock, opts), nil
+	return newLog(f, size, dir, lock, opts), nil
 }
 
-func newLog(f file, size int64, lock io.Closer, opts Options) *Log {
-	l := &Log{opts: opts, file: f, size: size, lock: lock, stop: make(chan struct{})}
+func newLog(f file, size int64, dir string, lock io.Closer, opts Options) *Log {
+	l := &Log{opts: opts, dir: dir, files: realFiles, file: f, size: size, lock: lock, stop: make(chan struct{})}
 	if opts.Fsync == EverySec {
 		l.done.Go(l.syncEverySecond)
 	}
@@ -222,13 +231,19 @@ func (l *Log) syncEverySecond() {
 		l.mu.Lock()
 		needed := l.dirty && l.stopped == nil
 		l.dirty = false // before syncing: later writes need another sync
+		f := l.file
 		l.mu.Unlock()
 		if !needed {
 			continue
 		}
-		if err := l.file.Sync(); err != nil {
+		if err := f.Sync(); err != nil {
 			l.mu.Lock()
-			l.fail("fsync", err)
+			// If Compact has replaced the file, the old one was perhaps closed
+			// before we could sync it. That's fine: the new one has its data and
+			// is synced.
+			if l.file == f {
+				l.fail("fsync", err)
+			}
 			l.mu.Unlock()
 		}
 	}

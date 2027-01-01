@@ -44,6 +44,8 @@ var commands = map[string]command{
 	"expire":  {2, 2, firstKey, expire},
 	"ttl":     {1, 1, firstKey, ttl},
 	"persist": {1, 1, firstKey, persist},
+
+	"bgrewriteaof": {0, 0, noKeys, bgrewriteaof},
 }
 
 // dispatch runs one command and writes its reply. args[0] is the name.
@@ -90,6 +92,14 @@ func echo(_ *engine.Engine, w *resp.Writer, args []string) {
 // connects.
 func commandInfo(_ *engine.Engine, w *resp.Writer, _ []string) {
 	w.Array(0)
+}
+
+func bgrewriteaof(e *engine.Engine, w *resp.Writer, _ []string) {
+	if err := e.StartCompaction(); err != nil {
+		writeError(w, "", err)
+		return
+	}
+	w.SimpleString("Background append only file rewriting started")
 }
 
 func dbsize(e *engine.Engine, w *resp.Writer, _ []string) {

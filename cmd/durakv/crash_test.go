@@ -20,8 +20,6 @@ import (
 	"github.com/Harsh-up3131/durakv/internal/resp"
 )
 
-// Every restart replays the whole log, which is never compacted yet, so rounds
-// get slower: 40 take about 20 seconds, but 120 take several minutes.
 var crashRounds = flag.Int("crash.rounds", 10, "how often TestCrash kills the server, for each fsync setting")
 
 const runMainEnv = "DURAKV_TEST_RUN_MAIN"
@@ -37,7 +35,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestCrash kills the server with SIGKILL while clients are writing, restarts it
+// TestCrash kills the server with SIGKILL while clients are writing and the log is
+// being compacted, restarts it
 // and checks that every confirmed change is there. It can't show what happens
 // when power is lost, because the operating system keeps running.
 func TestCrash(t *testing.T) {
@@ -51,15 +50,18 @@ func TestCrash(t *testing.T) {
 				cs[i] = &client{id: i, data: map[string]stored{}}
 			}
 
+			compacted, unfinished := 0, 0
 			p := startProcess(t, args)
 			for round := range *crashRounds {
 				var wg sync.WaitGroup
 				for _, c := range cs {
 					wg.Go(func() { c.writeUntilCrash(t, p.addr) })
 				}
+				wg.Go(func() { compactUntilCrash(p.addr) })
 				sleepUpTo(300 * time.Millisecond)
 				p.kill()
 				wg.Wait()
+				compacted += strings.Count(p.output(), `msg="log compacted"`)
 
 				// Sometimes crash again while the data is being loaded.
 				if round%3 == 0 {
@@ -68,6 +70,9 @@ func TestCrash(t *testing.T) {
 					p.kill()
 				}
 				p = startProcess(t, args)
+				if strings.Contains(p.output(), "unfinished compaction") {
+					unfinished++
+				}
 				verify(t, p.addr, cs)
 				if t.Failed() {
 					t.Fatalf("failed after crash %d", round+1)
@@ -86,7 +91,7 @@ func TestCrash(t *testing.T) {
 			if confirmed < *crashRounds {
 				t.Errorf("only %d changes were confirmed, too few to prove anything", confirmed)
 			}
-			t.Logf("%d crashes, %d confirmed changes", *crashRounds, confirmed)
+			t.Logf("%d crashes, %d confirmed changes, %d compactions, %d crashes during a compaction", *crashRounds, confirmed, compacted, unfinished)
 		})
 	}
 }
@@ -184,6 +189,21 @@ func (c *client) writeUntilCrash(t *testing.T, addr string) {
 		c.apply(ch)
 		c.pending = nil
 		c.confirmed++
+	}
+}
+
+// compactUntilCrash compacts the log again and again, so that some crashes come
+// in the middle of it.
+func compactUntilCrash(addr string) {
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	r := bufio.NewReader(conn)
+	for err == nil {
+		sleepUpTo(40 * time.Millisecond)
+		_, err = call(conn, r, "BGREWRITEAOF")
 	}
 }
 
