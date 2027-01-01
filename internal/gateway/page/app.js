@@ -3,24 +3,34 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const maxLines = 200; // kept on the screen and on the paper
+const maxLines = 200; // kept in the console and in the log
 const maxChecked = 4; // keys compared around a crash; each costs two commands of the rate limit
 
-const crashNote = $("crash-note").textContent;
 const typed = []; // for the arrow keys
 let typedAt = 0;
 let saved = []; // keys this page has set, as typed, the newest last
 
-function add(list, text, kind, tag = "div") {
+function element(tag, text, kind) {
   const el = document.createElement(tag);
   el.textContent = text;
   if (kind) el.className = kind;
+  return el;
+}
+function add(list, el) {
   list.append(el);
   while (list.childElementCount > maxLines) list.firstElementChild.remove();
   list.scrollTop = list.scrollHeight;
 }
-const say = (text, kind) => add($("screen"), text, kind);
-const print = (text, kind) => add($("paper"), text, kind, "li");
+const say = (text, kind) => add($("screen"), element("div", text, kind));
+
+// log adds a row with the time: a change, or what happened to the server.
+function log(text, kind) {
+  const row = element("li", "", kind);
+  const what = element("span", text);
+  what.title = text; // long ones are cut off
+  row.append(what, element("time", new Date().toLocaleTimeString("en-GB")));
+  add($("log"), row);
+}
 
 function setStatus(up, text) {
   if ($("status").textContent !== text) $("status").textContent = text;
@@ -66,7 +76,7 @@ function format({ type, value }) {
   return value;
 }
 
-// record prints a command on the paper if it changed something.
+// record adds a command to the log if it changed something.
 function record(line, reply) {
   // Arguments stay as typed, quotes included, so they can be sent again.
   const args = line.match(/"(?:\\.|[^"\\])*"|'[^']*'|\S+/g) ?? [];
@@ -75,7 +85,7 @@ function record(line, reply) {
     (name === "SET" && reply.type === "status") ||
     ((name === "DEL" || name === "EXPIRE") && reply.type === "integer" && reply.value > 0);
   if (!changed) return;
-  print([name, ...args.slice(1)].join(" "));
+  log([name, ...args.slice(1)].join(" "));
   if (name === "SET") saved = [...saved.filter((key) => key !== args[1]), args[1]].slice(-maxChecked);
   if (name === "DEL") saved = saved.filter((key) => !args.includes(key, 1));
 }
@@ -122,41 +132,50 @@ async function crash() {
   button.disabled = true;
   await inTurn(async () => {
     const before = await readSaved(saved);
-    setStatus(false, "Server killed");
+    setStatus(false, "Killed");
+    $("crash-note").textContent = "Killing the server and waiting for it to come back.";
     const { ok, status, data, retryAfter } = await api("/api/crash", { method: "POST" });
     if (!ok) {
-      if (status === 429) setStatus(true, "Server running");
-      say(data.error, "error");
-      coolDown(retryAfter, data.error);
+      if (status === 429) setStatus(true, "Running");
+      $("crash-note").textContent = data.error;
+      coolDown(retryAfter);
       return;
     }
-    print("Server killed", "kill");
-    print(`Back after ${data.recovery_ms.toFixed(0)} ms`, "back");
-    setStatus(true, "Server running");
-    say(`Server killed. It was back after ${data.recovery_ms.toFixed(0)} ms.`);
-    say(await compare(before));
-    coolDown(60, "");
+    const back = `Back in ${data.recovery_ms.toFixed(0)} ms`;
+    log("Server killed", "kill");
+    log(back, "back");
+    setStatus(true, "Running");
+    coolDown(60);
+    $("crash-note").textContent = `${back}. Checking your keys.`;
+    $("crash-note").textContent = `${back}. ${await compare(before)}`;
   });
 }
 
+// compare reads the keys again and says what became of them: each one in the
+// console, and all together as the result.
 async function compare(before) {
   if (saved.length === 0) return "You had nothing saved. Run a SET before the next crash.";
   const after = before && (await readSaved([...before.keys()]));
   if (!after) return "Could not check your keys this time. Wait a moment and run a GET.";
   if (before.size === 0) return "Your keys had expired before the crash. Run a SET before the next one.";
-  const same = [...before].filter(([key, value]) => after.get(key) === value);
-  const lines = same.map(([key, value]) => `${key} is still ${JSON.stringify(value)}`);
-  for (const key of before.keys()) {
-    if (after.get(key) !== before.get(key)) lines.push(`${key} is different or gone. It may have expired meanwhile.`);
+  let same = 0;
+  say("Your keys after the crash", "after");
+  for (const [key, value] of before) {
+    if (after.get(key) === value) {
+      same++;
+      say(`${key} is still ${JSON.stringify(value)}`);
+    } else {
+      say(`${key} is different or gone. It may have expired meanwhile.`, "error");
+    }
   }
-  return lines.join("\n");
+  if (before.size === 1) return same ? "Your key is unchanged." : "Your key is different or gone.";
+  return same === before.size ? `All ${same} keys checked are unchanged.` : `${same} of ${before.size} keys checked are unchanged.`;
 }
 
 // coolDown keeps the button off until the next crash is allowed.
-function coolDown(seconds, message) {
+function coolDown(seconds) {
   const end = Date.now() + seconds * 1000;
   const button = $("crash");
-  if (message) $("crash-note").textContent = message;
   const tick = () => {
     const left = Math.ceil((end - Date.now()) / 1000);
     if (left > 0) {
@@ -166,7 +185,6 @@ function coolDown(seconds, message) {
     }
     button.textContent = "Crash server";
     button.disabled = false;
-    $("crash-note").textContent = crashNote;
   };
   tick();
 }
@@ -178,14 +196,22 @@ function size(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 }
 
+function duration(seconds) {
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`;
+  return `${Math.floor(seconds / 86400)} d`;
+}
+
 async function refresh() {
   const { ok, status, data } = await api("/api/stats");
   if (!ok) {
-    setStatus(false, status === 503 ? "Server restarting" : "No connection");
+    setStatus(false, status === 503 ? "Restarting" : "No connection");
     return;
   }
-  setStatus(true, "Server running");
+  setStatus(true, "Running");
   const reads = data.hits + data.misses;
+  $("uptime").textContent = duration(data.uptime_seconds);
   $("ops").textContent = number.format(data.ops_per_second);
   $("memory").textContent = `${size(data.memory_bytes)} of ${size(data.max_memory_bytes)}`;
   $("keys").textContent = number.format(data.keys);
@@ -214,5 +240,5 @@ document.querySelector(".examples").addEventListener("click", (event) => {
 });
 $("crash").addEventListener("click", crash);
 
-say("Type a command or pick an example below. “help” lists them all.");
+say("Type a command or pick an example below. “help” lists them all.", "hint");
 poll();

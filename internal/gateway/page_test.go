@@ -18,9 +18,10 @@ func TestPage(t *testing.T) {
 			t.Errorf("policy %q has no %s", policy, want)
 		}
 	}
-	files := regexp.MustCompile(`(?:src|href)="(/[^"]*)"`).FindAllStringSubmatch(w.Body.String(), -1)
-	if len(files) != 3 {
-		t.Errorf("page uses %q, want 3 files", files)
+	used := w.Body.String() + b.request("GET", "/style.css", "").Body.String()
+	files := regexp.MustCompile(`(?:src=|href=|url\()"(/[^"]*)"`).FindAllStringSubmatch(used, -1)
+	if len(files) != 7 {
+		t.Errorf("page uses %q, want 7 files", files)
 	}
 	for _, file := range files {
 		w := b.request("GET", file[1], "")
