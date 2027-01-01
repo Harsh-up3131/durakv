@@ -123,13 +123,22 @@ Free tier conditions, checked on 1 January 2027. **Check again before creating a
 
 ## Releasing
 
-**Planned (8.2).** GitHub Actions runs the tests, builds the image and publishes it to GitHub Container Registry. The VM only downloads it, because 1 GB of memory is tight for building Go code.
+After each merge, GitHub Actions:
+
+1. runs all tests,
+2. builds the image for Intel/AMD and ARM processors and publishes it as `ghcr.io/harsh-up3131/durakv`, tagged with the commit,
+3. downloads it without an account, and checks it with `deploy/test.sh`,
+4. marks it as `latest` if it passed.
+
+The VM only downloads the image, because 1 GB of memory is tight for building Go code. This is done by hand, so nothing goes online without a decision:
 
 ```
 docker compose pull && docker compose up -d
 ```
 
-Images are tagged with the commit, so **rollback** means setting the previous tag and running the same command. If a release changes the log format, the older version may not read the new file. Demo data is temporary, so the volume can be cleared in that case.
+**Rollback:** set `TAG=<commit>` in the `.env` file and run the same command. Remove the line to return to `latest`. If a release changes the log format, the older version may not read the new file. Demo data is temporary, so the volume can be cleared in that case.
+
+To check any published image on your own computer: `TAG=<commit> deploy/test.sh`.
 
 ## Checks after each release
 
