@@ -26,11 +26,13 @@ The file starts with a 7-byte header: `DURAKV` and a version byte. Records follo
 |---|---|---|
 | checksum | 4 bytes | CRC32C of everything after this field |
 | payload length | 4 bytes | Size of the fields below |
-| operation | 1 byte | `SET`, `DEL` or `EXPIRE` |
+| operation | 1 byte | 1 = `SET`, 2 = `DEL`, 3 = `EXPIRE` |
 | expiry | 8 bytes | Unix time in ms; 0 means none |
 | key length | 4 bytes | |
 | key | variable | |
 | value | variable | Rest of the payload; empty unless `SET` |
+
+Records are checked against the same rules before writing and after reading, so DuraKV never writes a record that it would refuse at the next start.
 
 ### The log stores results, not commands
 
@@ -62,9 +64,10 @@ Step 3 matters. Suppose a key is set with an expiry, then made permanent with `P
 | The file is shorter than the header, but matches the start of a valid one (including an empty file) | Crash while creating the log | Treat it as an empty log and write the header again |
 | The header is wrong | Not a DuraKV log, or an unsupported version | Refuse to start, even with `--repair` |
 | The last record is incomplete or fails its checksum | Crash during a write | Save the damaged tail to a side file, cut it off, warn, and start |
+| A record with an impossible length, or with a correct checksum but invalid contents | Disk corruption, or a file from another version | Refuse to start and report the position, even if it is the last record |
 | A bad record with more data after it | Disk corruption, or power loss with several unflushed writes | Refuse to start and report the position |
 
-With `--repair`, a bad record in the middle is also cut at the first bad record, after saving the rest. It is a manual choice because valid records may follow.
+With `--repair`, the last two cases are also cut at the first bad record, after saving the rest. It is a manual choice because valid records may follow.
 
 **Known ambiguity:** a corrupted length field can make a middle record look like an incomplete last one. Lengths above the limit are treated as corruption, and the side file preserves whatever was cut.
 
