@@ -103,7 +103,7 @@ Conditions, checked on 1 January 2027:
 |---|---|---|
 | `PORT` | `8080` | Tells Render where the gateway listens |
 | `TRUSTED_PROXY` | `0.0.0.0/0,::/0` | Only Render's proxy can reach the gateway, over IPv4 or IPv6 |
-| `CLIENT_HEADER` | `CF-Connecting-IP` | The visitor's address, for the rate limit. On Render, `X-Forwarded-For` can be faked. Render doesn't document this, so it is checked after the first deployment. |
+| `CLIENT_HEADER` | `CF-Connecting-IP` | The visitor's address, for the rate limit. On Render, `X-Forwarded-For` can be faked. Render doesn't document this. Checked on the live site on 1 January 2027: requests that fake this header are refused, and faking `X-Forwarded-For` doesn't help. |
 
 ## First deployment
 
