@@ -55,6 +55,7 @@ Details to preserve:
 
 | Name | Meaning |
 |---|---|
+| `process_id` | ID of the server process; the web demo uses it to check who answers |
 | `connected_clients`, `rejected_connections` | Clients now, and refused because of `--maxclients` |
 | `used_memory` | Estimated memory for the data; this is what `--maxmemory` limits |
 | `process_memory` | Memory that Go holds for the whole program |

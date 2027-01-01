@@ -82,7 +82,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 ## Phase 7: Web demo
 - [x] 7.1 Gateway API with allowed commands and sessions
 - [x] 7.2 Rate limits and size limits
-- [ ] 7.3 Process supervisor and crash button
+- [x] 7.3 Process supervisor and crash button
 - [ ] 7.4 Terminal and live stats page
 
 **Done when** the crash demo works in a local browser and every listed protection is tested.
