@@ -206,6 +206,22 @@ try {
   assert.ok((await page.eval("document.documentElement.scrollWidth")) <= 360, "the page scrolls sideways on a phone");
   await page.shot("3-phone");
 
+  // The manual opens a command in the console, but does not run it.
+  for (const [width, scheme] of [[1280, "light"], [360, "dark"]]) {
+    await other.size(width, 800);
+    await other.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+    await other.call("Page.navigate", { url: `${url}manual` });
+    await until("manual", () => other.eval(`document.title === "DuraKV manual" && document.readyState === "complete"`));
+    assert.deepEqual(await other.eval(`(${lowContrast})()`), [], `manual, ${scheme}: text that is hard to read`);
+    assert.ok((await other.eval("document.documentElement.scrollWidth")) <= width, `the manual scrolls sideways at ${width}`);
+    assert.deepEqual(await other.eval(`[...document.querySelectorAll("section")].filter((s) => s.scrollHeight > s.clientHeight + 1).map((s) => s.id)`), [], "sections that overlap the next one");
+    await other.shot(`4-manual-${scheme}`);
+  }
+  await other.click(`#save li:nth-child(3) a`);
+  await until("console", () => other.eval(`document.getElementById("line")?.value === 'SET greeting "Hello world"'`));
+  await sleep(300);
+  assert.equal(await other.eval(`document.querySelectorAll("#screen .typed").length`), 0, "a link ran a command");
+
   // The browser itself refuses HTML made from text.
   assert.equal(await page.eval(`try { document.body.innerHTML = "x"; "allowed" } catch (e) { e.name }`), "TypeError");
   page.problems = page.problems.filter((p) => !p.includes("TrustedHTML"));

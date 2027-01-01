@@ -22,7 +22,7 @@ go build -o bin/ ./cmd/...
 bin/durakv-gateway
 ```
 
-Open http://127.0.0.1:8080, save something and press **Crash server**.
+Open http://127.0.0.1:8080, save something and press **Crash server**. The **Manual** page there shows every feature with a command to try.
 
 ## Planned features
 

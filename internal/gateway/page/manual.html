@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>DuraKV manual</title>
+<meta name="description" content="Every feature of DuraKV, with a command to try it and the reply to expect.">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">DuraKV</a>
+  <nav aria-label="Site"><a href="/">Console</a><a href="/manual" aria-current="page">Manual</a><a href="https://github.com/Harsh-up3131/durakv">Source code</a></nav>
+</header>
+
+<div class="manual">
+  <nav class="contents" aria-label="Contents">
+    <h2><a href="#demo">On this site</a></h2>
+    <ul>
+      <li><a href="#save">Save and read</a></li>
+      <li><a href="#conditions">Save only if</a></li>
+      <li><a href="#exists">Count and delete</a></li>
+      <li><a href="#expiry">Let keys expire</a></li>
+      <li><a href="#limits">See what is refused</a></li>
+      <li><a href="#crash-server">Crash the server</a></li>
+      <li><a href="#private">Keep keys private</a></li>
+      <li><a href="#keys">Use the console faster</a></li>
+    </ul>
+    <h2><a href="#server">On your own computer</a></h2>
+    <ul>
+      <li><a href="#ping">Check the connection</a></li>
+      <li><a href="#incr">Count</a></li>
+      <li><a href="#persist">Cancel an expiry</a></li>
+      <li><a href="#dbsize">Count all keys</a></li>
+      <li><a href="#recovery">Survive a crash</a></li>
+      <li><a href="#fsync">Choose how safe a write is</a></li>
+      <li><a href="#maxmemory">Limit the memory</a></li>
+      <li><a href="#compaction">Shrink the log</a></li>
+      <li><a href="#info">Watch the server</a></li>
+      <li><a href="#repair">Repair a damaged log</a></li>
+      <li><a href="#maxclients">Limit the connections</a></li>
+      <li><a href="#pipelining">Send many commands at once</a></li>
+      <li><a href="#website">Run this website</a></li>
+      <li><a href="#clean-up">Clean up</a></li>
+    </ul>
+  </nav>
+
+  <main>
+    <h1>Manual</h1>
+    <p class="lead">Every feature of DuraKV, with a command to try it and the reply to expect.</p>
+
+    <h2 id="demo">On this site</h2>
+    <p>Run these in the <a href="/">console</a>, from top to bottom. “Open” puts the command in the console, and you press Run.</p>
+    <section id="save">
+      <h3>Save and read</h3>
+      <p><code>SET</code> stores a value under a key, and replaces an older one. <code>GET</code> reads it. Use quotes for text with spaces.</p>
+      <ul class="tries">
+        <li data-on="demo"><code>SET city Tokyo</code><samp>OK</samp><a href="/#SET%20city%20Tokyo" aria-label="Open SET city Tokyo in the console">Open</a></li>
+        <li data-on="demo"><code>GET city</code><samp>"Tokyo"</samp><a href="/#GET%20city" aria-label="Open GET city in the console">Open</a></li>
+        <li data-on="demo"><code>SET greeting "Hello world"</code><samp>OK</samp><a href="/#SET%20greeting%20%22Hello%20world%22" aria-label="Open SET greeting &quot;Hello world&quot; in the console">Open</a></li>
+        <li data-on="demo"><code>GET greeting</code><samp>"Hello world"</samp><a href="/#GET%20greeting" aria-label="Open GET greeting in the console">Open</a></li>
+        <li data-on="demo"><code>GET nothing</code><samp>(nil)</samp><a href="/#GET%20nothing" aria-label="Open GET nothing in the console">Open</a></li>
+      </ul>
+    </section>
+    <section id="conditions">
+      <h3>Save only if</h3>
+      <p><code>NX</code> saves only if the key is new, <code>XX</code> only if it exists. The reply is <code>(nil)</code> when nothing was saved.</p>
+      <ul class="tries">
+        <li data-on="demo"><code>SET city Osaka NX</code><samp>(nil)</samp><a href="/#SET%20city%20Osaka%20NX" aria-label="Open SET city Osaka NX in the console">Open</a></li>
+        <li data-on="demo"><code>SET city Osaka XX</code><samp>OK</samp><a href="/#SET%20city%20Osaka%20XX" aria-label="Open SET city Osaka XX in the console">Open</a></li>
+        <li data-on="demo"><code>GET city</code><samp>"Osaka"</samp><a href="/#GET%20city" aria-label="Open GET city in the console">Open</a></li>
+      </ul>
+    </section>
+    <section id="exists">
+      <h3>Count and delete</h3>
+      <p><code>EXISTS</code> counts how many of the keys exist. <code>DEL</code> deletes them and replies how many there were. Both take up to 10 keys here.</p>
+      <ul class="tries">
+        <li data-on="demo"><code>EXISTS city greeting nothing</code><samp>(integer) 2</samp><a href="/#EXISTS%20city%20greeting%20nothing" aria-label="Open EXISTS city greeting nothing in the console">Open</a></li>
+        <li data-on="demo"><code>DEL greeting</code><samp>(integer) 1</samp><a href="/#DEL%20greeting" aria-label="Open DEL greeting in the console">Open</a></li>
+        <li data-on="demo"><code>GET greeting</code><samp>(nil)</samp><a href="/#GET%20greeting" aria-label="Open GET greeting in the console">Open</a></li>
+      </ul>
+    </section>
+    <section id="expiry">
+      <h3>Let keys expire</h3>
+      <p><code>EX</code> deletes the key after that many seconds, <code>PX</code> after milliseconds. <code>TTL</code> shows the seconds left, and <code>EXPIRE</code> sets a new time. On this site every key expires within 10 minutes, even without <code>EX</code>.</p>
+      <ul class="tries">
+        <li data-on="demo"><code>SET code 1234 EX 30</code><samp>OK</samp><a href="/#SET%20code%201234%20EX%2030" aria-label="Open SET code 1234 EX 30 in the console">Open</a></li>
+        <li data-on="demo"><code>TTL code</code><samp>(integer) 30</samp><a href="/#TTL%20code" aria-label="Open TTL code in the console">Open</a></li>
+        <li data-on="demo"><code>EXPIRE code 300</code><samp>(integer) 1</samp><a href="/#EXPIRE%20code%20300" aria-label="Open EXPIRE code 300 in the console">Open</a></li>
+        <li data-on="demo"><code>TTL code</code><samp>(integer) 300</samp><a href="/#TTL%20code" aria-label="Open TTL code in the console">Open</a></li>
+        <li data-on="demo"><code>TTL city</code><samp>(integer) 600</samp><a href="/#TTL%20city" aria-label="Open TTL city in the console">Open</a></li>
+      </ul>
+    </section>
+    <section id="limits">
+      <h3>See what is refused</h3>
+      <p>This site allows only six commands, so nobody can delete the data of others or change the server.</p>
+      <ul class="tries">
+        <li data-on="demo"><code>FLUSHALL</code><samp>(error) ERR this demo allows only SET, GET, DEL, EXISTS, TTL and EXPIRE</samp><a href="/#FLUSHALL" aria-label="Open FLUSHALL in the console">Open</a></li>
+      </ul>
+    </section>
+    <section id="crash-server">
+      <h3>Crash the server</h3>
+      <p>This is the main feature: confirmed data survives.</p>
+      <ol>
+        <li>In the console, run <code>SET city Tokyo</code>.</li>
+        <li>Press <strong>Crash server</strong>. It kills the real process and starts it again.</li>
+        <li>Read the result next to the button. The page compares up to 4 of your keys before and after.</li>
+        <li>Run <code>GET city</code> to check it yourself. Uptime has started again from 0.</li>
+      </ol>
+      <p>Visitors share one crash a minute, so you may have to wait.</p>
+    </section>
+    <section id="private">
+      <h3>Keep keys private</h3>
+      <p>Each browser has its own keys. Run <code>SET city Tokyo</code> here, then open this site in a private window and run <code>GET city</code>. The reply there is <code>(nil)</code>.</p>
+    </section>
+    <section id="keys">
+      <h3>Use the console faster</h3>
+      <p>The up and down arrow keys bring back earlier commands. <code>help</code> lists all commands, and <code>clear</code> empties the console.</p>
+    </section>
+
+    <h2 id="server">On your own computer</h2>
+    <p>Your own server has every feature and no demo limits. You need Go and the Redis tools (<code>redis-cli</code> and <code>redis-benchmark</code>), on macOS or Linux. Download the <a href="https://github.com/Harsh-up3131/durakv">source code</a>, then build and start the server in its folder:</p>
+    <pre>go build -o bin/ ./cmd/...
+bin/durakv --addr 127.0.0.1:6381 --dir /tmp/durakv-manual</pre>
+    <p>In a second terminal, run <code>redis-cli -p 6381</code> and try these from top to bottom. The commands above work too, but keys there never expire by themselves.</p>
+    <section id="ping">
+      <h3>Check the connection</h3>
+      <p><code>PING</code> shows that the server answers. <code>ECHO</code> sends your text back.</p>
+      <ul class="tries">
+        <li data-on="server"><code>PING</code><samp>PONG</samp></li>
+        <li data-on="server"><code>PING hello</code><samp>"hello"</samp></li>
+        <li data-on="server"><code>ECHO "Hello world"</code><samp>"Hello world"</samp></li>
+      </ul>
+    </section>
+    <section id="incr">
+      <h3>Count</h3>
+      <p><code>INCR</code> adds 1. A missing key starts at 0, and a value that is not a whole number gives an error.</p>
+      <ul class="tries">
+        <li data-on="server"><code>INCR visits</code><samp>(integer) 1</samp></li>
+        <li data-on="server"><code>INCR visits</code><samp>(integer) 2</samp></li>
+        <li data-on="server"><code>SET word abc</code><samp>OK</samp></li>
+        <li data-on="server"><code>INCR word</code><samp>(error) ERR value is not an integer or out of range</samp></li>
+      </ul>
+    </section>
+    <section id="persist">
+      <h3>Cancel an expiry</h3>
+      <p><code>PERSIST</code> keeps a key for good. <code>TTL</code> is -1 for a key that never expires, and -2 for one that does not exist.</p>
+      <ul class="tries">
+        <li data-on="server"><code>SET ticket 42 PX 90000</code><samp>OK</samp></li>
+        <li data-on="server"><code>TTL ticket</code><samp>(integer) 90</samp></li>
+        <li data-on="server"><code>PERSIST ticket</code><samp>(integer) 1</samp></li>
+        <li data-on="server"><code>TTL ticket</code><samp>(integer) -1</samp></li>
+        <li data-on="server"><code>TTL missing</code><samp>(integer) -2</samp></li>
+      </ul>
+    </section>
+    <section id="dbsize">
+      <h3>Count all keys</h3>
+      <p>The number is 3 if you ran the examples above on an empty server.</p>
+      <ul class="tries">
+        <li data-on="server"><code>DBSIZE</code><samp>(integer) 3</samp></li>
+      </ul>
+    </section>
+    <p class="between">The rest is typed in a normal terminal, not inside <code>redis-cli</code>. To start the server with another setting, stop it first with Ctrl+C.</p>
+    <section id="recovery">
+      <h3>Survive a crash</h3>
+      <p>Save something, kill the server so it can’t clean up, and start it again. The second terminal still gets its value.</p>
+      <pre>redis-cli -p 6381 SET city Tokyo
+pkill -9 -f "durakv --addr 127.0.0.1:6381"
+
+# In the first terminal, start the server again:
+bin/durakv --addr 127.0.0.1:6381 --dir /tmp/durakv-manual
+
+redis-cli -p 6381 GET city</pre>
+      <p>The last command replies <code>"Tokyo"</code>. The server also prints <code>data loaded</code> with the number of keys.</p>
+    </section>
+    <section id="fsync">
+      <h3>Choose how safe a write is</h3>
+      <p><code>--fsync</code> says when changes are forced onto the disk: <code>always</code> (before each reply), <code>everysec</code> (once a second, the default) or <code>no</code> (when the system decides). It matters for a power cut. A crash of the program alone loses nothing that was confirmed.</p>
+      <pre>bin/durakv --addr 127.0.0.1:6381 --dir /tmp/durakv-manual --fsync always
+
+redis-benchmark -p 6381 -t set -q</pre>
+      <p>Run the benchmark with <code>everysec</code> too. <code>always</code> is much slower.</p>
+    </section>
+    <section id="maxmemory">
+      <h3>Limit the memory</h3>
+      <p>With <code>--maxmemory</code>, the least recently used keys are deleted when the data would grow over the limit, in bytes.</p>
+      <pre>bin/durakv --addr 127.0.0.1:6381 --dir /tmp/durakv-manual --maxmemory 1000000
+
+redis-benchmark -p 6381 -t set -n 20000 -r 20000 -d 100 -q
+redis-cli -p 6381 INFO | grep -E "used_memory|evicted_keys"</pre>
+      <p><code>used_memory</code> stays below 1000000, and <code>evicted_keys</code> is in the thousands.</p>
+    </section>
+    <section id="compaction">
+      <h3>Shrink the log</h3>
+      <p>The log keeps every change, so it grows even when the data doesn’t. <code>BGREWRITEAOF</code> writes a new log with only the current data, while clients keep working. Logs over 64 MiB are also shrunk automatically when that saves enough.</p>
+      <pre>redis-benchmark -p 6381 -t set -n 50000 -r 100 -d 100 -q
+redis-cli -p 6381 INFO persistence | grep aof_current_size
+redis-cli -p 6381 BGREWRITEAOF
+redis-cli -p 6381 INFO persistence | grep aof_current_size</pre>
+      <p>The size falls from several million bytes to a small part of that.</p>
+    </section>
+    <section id="info">
+      <h3>Watch the server</h3>
+      <p><code>INFO</code> shows clients, memory, log size and counters. Add a section name for only a part: <code>server</code>, <code>clients</code>, <code>memory</code>, <code>persistence</code>, <code>stats</code> or <code>keyspace</code>.</p>
+      <pre>redis-cli -p 6381 INFO stats
+redis-cli -p 6381 --stat</pre>
+      <p>The second command prints a new line every second. Stop it with Ctrl+C.</p>
+    </section>
+    <section id="repair">
+      <h3>Repair a damaged log</h3>
+      <p>A record cut off by a crash is removed automatically. Damage in the middle is different: the server refuses to start, so you can decide. <code>--repair</code> saves a copy and removes everything from the damage on.</p>
+      <pre>redis-cli -p 6381 SET a 1
+redis-cli -p 6381 SET b 2
+redis-cli -p 6381 SET c 3
+
+# Stop the server with Ctrl+C, then damage its log and start it:
+printf XXXX | dd of=/tmp/durakv-manual/durakv.aof bs=1 seek=40 conv=notrunc
+bin/durakv --addr 127.0.0.1:6381 --dir /tmp/durakv-manual
+bin/durakv --addr 127.0.0.1:6381 --dir /tmp/durakv-manual --repair</pre>
+      <p>The first start fails with <code>log is damaged</code>. The second one works, and leaves a copy named <code>durakv.aof.damaged-…</code> in the folder. Changes after the damage are gone.</p>
+    </section>
+    <section id="maxclients">
+      <h3>Limit the connections</h3>
+      <p><code>--maxclients</code> refuses connections over the limit. The default is 1000.</p>
+      <pre>bin/durakv --addr 127.0.0.1:6381 --dir /tmp/durakv-manual --maxclients 1
+
+# In a second terminal, stay connected:
+redis-cli -p 6381
+
+# In a third terminal:
+redis-cli -p 6381 PING</pre>
+      <p>The third terminal gets <code>ERR max number of clients reached</code>.</p>
+    </section>
+    <section id="pipelining">
+      <h3>Send many commands at once</h3>
+      <p>A client may send commands without waiting for each reply. This is called pipelining, and it is much faster.</p>
+      <pre>redis-benchmark -p 6381 -t set,get -q
+redis-benchmark -p 6381 -t set,get -q -P 16</pre>
+      <p>The second run shows several times more requests per second.</p>
+    </section>
+    <section id="website">
+      <h3>Run this website</h3>
+      <p><code>bin/durakv-gateway</code> serves this site on your computer and starts its own DuraKV. Programs can use the same API.</p>
+      <pre>bin/durakv-gateway
+
+curl 127.0.0.1:8080/api/command -d '{"command": "SET city Tokyo"}'
+curl 127.0.0.1:8080/api/stats
+curl 127.0.0.1:8080/health
+curl -X POST 127.0.0.1:8080/api/crash</pre>
+      <p>The last command crashes the server and replies with the time it took to come back.</p>
+    </section>
+    <section id="clean-up">
+      <h3>Clean up</h3>
+      <p>Stop the server with Ctrl+C, then delete the folder with the test data:</p>
+      <pre>rm -r /tmp/durakv-manual</pre>
+    </section>
+  </main>
+</div>
+</body>
+</html>

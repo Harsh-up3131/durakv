@@ -20,8 +20,8 @@ func TestPage(t *testing.T) {
 	}
 	used := w.Body.String() + b.request("GET", "/style.css", "").Body.String()
 	files := regexp.MustCompile(`(?:src=|href=|url\()"(/[^"]*)"`).FindAllStringSubmatch(used, -1)
-	if len(files) != 7 {
-		t.Errorf("page uses %q, want 7 files", files)
+	if len(files) != 9 { // with the two pages themselves
+		t.Errorf("page uses %q, want 9 files", files)
 	}
 	for _, file := range files {
 		w := b.request("GET", file[1], "")

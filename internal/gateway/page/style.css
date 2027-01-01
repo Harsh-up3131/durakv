@@ -51,7 +51,11 @@ button { cursor: pointer; transition: background-color 0.15s, border-color 0.15s
 
 .top { display: flex; align-items: center; gap: 1.5rem; padding: 1.25rem 0; }
 .brand { display: flex; align-items: center; gap: 0.625rem; font-size: 1.125rem; font-weight: 650; }
-.top a { margin-left: auto; }
+.top nav { display: flex; gap: 1.5rem; margin-left: auto; }
+.top a { color: var(--text); text-decoration: none; }
+.top nav a { color: var(--quiet); }
+.top nav a:hover { color: var(--action); }
+.top nav [aria-current] { color: var(--text); font-weight: 600; }
 #status { display: flex; align-items: center; gap: 0.5rem; color: var(--quiet); font-size: 0.9375rem; }
 #status::before {
   content: "";
@@ -210,13 +214,52 @@ button { cursor: pointer; transition: background-color 0.15s, border-color 0.15s
 .stats dd { font-size: 1.125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 footer { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: 0.9375rem; }
 
+/* Manual */
+.manual { display: grid; grid-template-columns: 13rem minmax(0, 46rem); gap: 4rem; margin-top: 2.25rem; }
+.contents { position: sticky; top: 1.5rem; align-self: start; max-height: calc(100vh - 3rem); overflow-y: auto; font-size: 0.9375rem; }
+.contents h2 { font-size: 0.9375rem; }
+.contents h2 a { color: var(--text); }
+.contents ul { margin: 0.375rem 0 1.5rem; padding: 0; list-style: none; }
+.contents a { display: block; padding: 0.1875rem 0; color: var(--quiet); text-decoration: none; }
+.contents a:hover { color: var(--action); }
+.manual main > h2 { margin-top: 3.5rem; padding-top: 2rem; border-top: 1px solid var(--line); font-size: 1.5rem; letter-spacing: -0.015em; }
+.manual .lead { margin-top: 0.75rem; color: var(--quiet); font-size: 1.0625rem; }
+.manual main p { margin-top: 0.5rem; }
+.manual section { margin-top: 2.25rem; }
+.manual section, .manual h2 { scroll-margin-top: 1.5rem; }
+.manual h3 { font-size: 1.125rem; font-weight: 600; }
+.manual ol { margin-top: 0.5rem; padding-left: 1.5rem; }
+.manual .between { margin-top: 2.5rem; }
+.manual code, .manual samp, .manual pre { font-family: var(--mono); font-size: 0.875rem; font-variant-ligatures: no-contextual; }
+.manual pre, .tries { margin: 0.875rem 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.manual pre { padding: 0.875rem 1rem; overflow-x: auto; line-height: 1.7; }
+.tries { padding: 0; list-style: none; }
+.tries li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 3rem;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+}
+.tries li + li { border-top: 1px solid var(--line); }
+.tries code { font-weight: 600; }
+.tries samp { color: var(--quiet); overflow-wrap: anywhere; }
+.tries a { justify-self: end; font-size: 0.9375rem; }
+
 /* Show code exactly as typed. Must come after the font rules, which reset it. */
 #screen, #log li, #prompt input, .examples button { font-variant-ligatures: no-contextual; }
 
 @media (max-width: 54rem) {
   body { padding: 0 1rem 2rem; }
   h1 { font-size: 1.75rem; }
-  .top { gap: 1rem; }
+  .top { flex-wrap: wrap; gap: 0.5rem 1rem; }
+  .top nav { gap: 1rem; }
+  .manual { grid-template-columns: minmax(0, 1fr); gap: 2rem; margin-top: 1rem; }
+  .contents { position: static; max-height: none; }
+  .contents ul { columns: 2; }
+  .contents a { padding: 0.375rem 0; }
+  .tries li { grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 1rem; }
+  .tries samp { grid-column: 1; }
+  .tries a { grid-area: 1 / 2 / span 2; align-self: center; padding: 0.5rem 0; }
   .intro { margin: 1rem 0 1.5rem; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .console, .log { padding: 1rem; }
