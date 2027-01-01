@@ -150,14 +150,18 @@ To check any published image on your own computer: `TAG=<commit> deploy/test.sh`
 
 ## Checks after each release
 
-- [ ] The page loads over HTTPS and `/health` returns 200
-- [ ] `SET` and `GET` work, and a second browser can't see the key
-- [ ] The crash button works and the data returns
-- [ ] The log says `first request through a proxy` with `trusted=true`, and the cookie is `Secure`
+```
+deploy/check.sh https://durakv.onrender.com
+```
+
+It checks the page, saving and reading, separate visitors, the cookie, and a crash with the data still there. By hand, after a change of host or proxy:
+
+- [ ] The log says `first request through a proxy` with `trusted=true`
 - [ ] Invented addresses don't get around the rate limit
-- [ ] After a restart in Render's dashboard, the demo comes back by itself
+- [ ] After a restart of the whole service, the demo comes back by itself
 
 ## Operations
 
-- Render restarts the service when `/health` fails for a minute, and shows the logs.
-- On your own server, `restart: unless-stopped` does this, and Docker log rotation prevents logs from filling the disk.
+- **Monitoring:** GitHub Actions runs the same script every 6 hours and sends an email when it fails. It can also be started by hand on the **Actions** page. It doesn't run more often because each check wakes the demo up, and always being awake would use 744 of the 750 free hours in a long month.
+- **GitHub stops scheduled checks after 60 days without activity in the repository.** It sends an email first, and they can be switched on again on the same page.
+- **Restarts:** Render restarts the service when `/health` fails for a minute, and shows the logs. On your own server, `restart: unless-stopped` does this, and Docker log rotation prevents logs from filling the disk.
