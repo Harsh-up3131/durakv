@@ -1,0 +1,20 @@
+# Checks the live demo. When it fails, GitHub sends an email to the person who
+# last changed the schedule. Every check wakes the demo up, so a shorter time
+# between them would use up the free hours of its host.
+name: monitor
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [deploy/check.sh, .github/workflows/monitor.yml]
+permissions:
+  contents: read
+concurrency: monitor
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: deploy/check.sh https://durakv.onrender.com
