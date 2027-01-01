@@ -250,3 +250,25 @@ func TestBackgroundRemovesForgottenKeys(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+// When many keys expire together, one sample each time would take far too long:
+// these would need 50 seconds.
+func TestBackgroundCatchesUpQuickly(t *testing.T) {
+	withClock(t, func(t *testing.T) {
+		const n = 10_000
+		e := New()
+		for i := range n {
+			e.SetWithTTL(strconv.Itoa(i), "v", Always, 1000)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go e.RemoveExpiredInBackground(ctx)
+		time.Sleep(1000*time.Millisecond + 2*expiryInterval)
+		synctest.Wait()
+		if got := e.Len(); got != 0 {
+			t.Errorf("%d of %d expired keys left", got, n)
+		}
+		cancel()
+		synctest.Wait()
+	})
+}
