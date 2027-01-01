@@ -240,5 +240,18 @@ document.querySelector(".examples").addEventListener("click", (event) => {
 });
 $("crash").addEventListener("click", crash);
 
+// A link from the manual brings a command in the address. It is only filled in:
+// a link must never be able to run something.
+function fillFromAddress() {
+  if (location.hash.length < 2) return;
+  try {
+    $("line").value = decodeURIComponent(location.hash.slice(1));
+    $("line").focus();
+  } catch {} // not a valid address
+  history.replaceState(null, "", location.pathname);
+}
+addEventListener("hashchange", fillFromAddress);
+fillFromAddress();
+
 say("Type a command or pick an example below. “help” lists them all.", "hint");
 poll();

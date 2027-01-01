@@ -21,6 +21,7 @@ const pagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img
 func addPage(mux *http.ServeMux) {
 	for path, name := range map[string]string{
 		"/{$}":       "index.html",
+		"/manual":    "manual.html",
 		"/style.css": "style.css",
 		"/app.js":    "app.js",
 		"/icon.svg":  "icon.svg",
