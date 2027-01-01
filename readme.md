@@ -4,7 +4,20 @@ An in-memory key-value store that speaks the Redis protocol, logs every write to
 
 **[Try the live demo](https://durakv.onrender.com)**: save something, crash the server and watch your data come back. After a quiet time it needs about a minute to wake up.
 
-> **Status: phase 7 of 8 done.** `redis-cli` can use the basic commands, and data survives a restart or `kill -9`. A record cut off by a crash is removed automatically. Keys can expire, and `--maxmemory` evicts the least recently used ones. The log is compacted while the server runs. `INFO` shows statistics. The web demo is online. Next: monitoring and a final readme. Progress is tracked in the [roadmap](docs/07-roadmap.md).
+[![The server is killed, comes back after a few milliseconds, and all keys are still there](docs/media/demo.gif)](https://durakv.onrender.com)
+
+There is also a [short video](docs/media/demo.mp4) (27 seconds, no sound).
+
+## What it does
+
+- **Works with `redis-cli`** and other Redis clients, for [14 commands](docs/03-protocol.md#commands)
+- **Keeps confirmed data after `kill -9`:** every change is in an append-only log with checksums before the reply is sent
+- **Lets you choose the durability:** flush to disk on every write, every second, or when the system decides
+- **Shrinks its log** while clients keep working
+- **Stays within a memory limit** by removing the least recently used keys
+- **Has a web demo** with a console, live stats, a manual and a button that kills the real server
+
+It uses only Go's standard library.
 
 ## Try it
 
@@ -15,26 +28,16 @@ go run ./cmd/durakv --addr 127.0.0.1:6380
 redis-cli -p 6380          # in a second terminal
 ```
 
-Working now: `PING`, `ECHO`, `SET` (with `EX`, `PX`, `NX` or `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `EXPIRE`, `TTL`, `PERSIST`, `DBSIZE`, `BGREWRITEAOF`, `INFO`. Data is saved in `./data`; `--fsync always`, `everysec` or `no` sets how safely.
+Data is saved in `./data`. The [manual](https://durakv.onrender.com/manual) shows every feature with a command to try.
 
-To try the web demo, build both programs. The gateway starts its own DuraKV:
+To run the web demo on your computer, build both programs. The gateway starts its own DuraKV:
 
 ```
 go build -o bin/ ./cmd/...
 bin/durakv-gateway
 ```
 
-Open http://127.0.0.1:8080, save something and press **Crash server**. The **Manual** page there shows every feature with a command to try.
-
-## Planned features
-
-- Works with `redis-cli` (a subset of the RESP2 protocol)
-- `GET`, `SET`, `DEL`, `INCR`, expiry and more ([full list](docs/03-protocol.md))
-- Append-only log with checksums and crash recovery
-- Configurable durability: flush to disk on every write, every second, or when the OS decides
-- LRU eviction under a memory limit
-- Log compaction while the server keeps running
-- A web demo with a terminal, live stats and a "crash server" button
+Open http://127.0.0.1:8080, save something and press **Crash server**.
 
 ## How it works
 
@@ -59,6 +62,16 @@ Reads come from memory. After a restart, DuraKV replays the log to rebuild the m
 
 Redis is clearly faster with pipelining. See [all results](docs/05-testing.md#results) and how to repeat them.
 
+## How it is tested
+
+- **Crash test:** kills the real server again and again while clients write, then checks every confirmed change. CI runs 40 rounds for each durability setting.
+- **Damaged logs:** the log is cut at every byte position, and recovery must return exactly the complete records.
+- **Fuzzing:** random input for the protocol parser, the log reader and the rules of the demo.
+- **Comparison with Redis:** in a one-time check, about 24,000 random commands gave the same replies.
+- **The live demo** is checked every 6 hours.
+
+More in [testing and benchmarks](docs/05-testing.md).
+
 ## Documentation
 
 | Document | What it answers |
@@ -75,3 +88,7 @@ Redis is clearly faster with pipelining. See [all results](docs/05-testing.md#re
 ## Limitations
 
 DuraKV is a learning project, not a replacement for Redis. It runs on a single machine, all data must fit in memory, and it has no authentication, so its port must never be exposed to the internet.
+
+## License
+
+DuraKV is released under the [MIT license](LICENSE). The two fonts of the demo page have [their own open license](internal/gateway/page/fonts/OFL.txt).

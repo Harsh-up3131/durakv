@@ -93,7 +93,7 @@ Each phase ends with something that works. A phase is complete only when its **D
 - [x] 8.2 Image publishing from GitHub Actions
 - [x] 8.3 Free hosting with HTTPS
 - [ ] 8.4 Monitoring and a restart test
-- [ ] 8.5 Demo GIF, short video and final readme
+- [x] 8.5 Demo GIF, short video and final readme
 
 **Done when** all the release checks pass on the public link.
 **You learn:** Linux, containers, HTTPS, releases.
