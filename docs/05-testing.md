@@ -40,6 +40,8 @@ go build -o bin/ ./cmd/... && node internal/gateway/browser_test.mjs bin
 
 It types commands, tries to inject a script, measures the contrast of all text in light and dark, crashes the server and checks that the keys are back.
 
+The GIF and video in the readme are recorded from the real page with `node docs/media/record.mjs`, after the same build. This also needs `ffmpeg`.
+
 ### Compaction test
 
 Copy the data folder before **every file operation** of a compaction, while clients change data. Each copy is what a crash at that moment would leave, and must give all data confirmed by then. A second test makes each operation fail in turn.

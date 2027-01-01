@@ -33,8 +33,8 @@ Most applications use a store like Redis without seeing what happens inside it. 
 
 ## Success criteria for version 1
 
-- [ ] `redis-cli` connects and every listed command works
-- [ ] The crash test kills the server repeatedly during writes and never loses a confirmed write
-- [ ] Memory use stays bounded when the memory limit is reached
-- [ ] Benchmark results are published with the hardware and exact commands
+- [x] `redis-cli` connects and every listed command works
+- [x] The crash test kills the server repeatedly during writes and never loses a confirmed write
+- [x] Memory use stays bounded when the memory limit is reached
+- [x] Benchmark results are published with the hardware and exact commands
 - [ ] The demo is live over HTTPS and restarts itself after a crash or reboot
